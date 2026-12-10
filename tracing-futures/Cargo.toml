@@ -35,7 +35,7 @@ thiserror = { workspace = true }
 futures = { workspace = true, default-features = true }
 strict-test-support = { workspace = true }
 tokio-test = { workspace = true }
-tracing-core = { workspace = true, default-features = true }
+tracing-core = { workspace = true, default-features = true, features = ["test-util"] }
 tracing-mock = { workspace = true }
 tracing-test = { workspace = true }
 

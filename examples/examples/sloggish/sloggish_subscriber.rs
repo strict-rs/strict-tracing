@@ -32,7 +32,7 @@ use tracing::field::Field;
 use tracing::field::Visit;
 use tracing::span::Attributes;
 use tracing::span::Record;
-use tracing::subscriber::SetGlobalDefaultError;
+use tracing::subscriber::GlobalDefaultError;
 use tracing::subscriber::SubscriberResult;
 use tracing::subscriber::set_global_default;
 
@@ -108,7 +108,7 @@ struct SloggishSubscriber {
   clippy::single_call_fn,
   reason = "keeps custom subscriber installation separate from the event workload"
 )]
-pub(super) fn set_as_global_default(indent_amount: usize) -> Result<(), SetGlobalDefaultError> {
+pub(super) fn set_as_global_default(indent_amount: usize) -> Result<(), GlobalDefaultError> {
   let subscriber = SloggishSubscriber {
     current: CurrentSpanPerThread {
       current: &CURRENT_SPANS

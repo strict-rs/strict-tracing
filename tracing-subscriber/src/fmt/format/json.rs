@@ -259,13 +259,21 @@ where
   {
     let mut map = serializer.serialize_map(None)?;
 
-    let formatted_fields = {
+    let stored_fields = {
       let extensions = self.0.extensions();
       extensions
         .get::<FormattedFields<N>>()
-        .ok_or_else(|| Ser::Error::custom("missing formatted span fields"))?
-        .fields()
-        .to_owned()
+        .map(|stored| stored.map(|fields| fields.fields().to_owned()))
+    };
+    let formatted_fields = match stored_fields {
+      Ok(stored) => stored.ok_or_else(|| Ser::Error::custom("missing formatted span fields"))?,
+      // The stored fields were left half-changed by an update that did not finish. The span
+      // is still written, with the reason its fields are missing.
+      Err(incomplete) => {
+        map.serialize_entry("field_error", &format!("{incomplete}"))?;
+        map.serialize_entry("name", self.0.metadata().name())?;
+        return SerializeMap::end(map);
+      }
     };
 
     // TODO: let's _not_ do this, but this resolves
@@ -296,6 +304,37 @@ where
   }
 }
 
+/// The `timestamp` entry of one JSON event.
+enum JsonTimestamp {
+  /// Timestamps are turned off, so the event has no `timestamp` entry.
+  Off,
+  /// The timer could not give a time. The entry is written as `null`, so the event is kept.
+  Unavailable,
+  /// The time the timer gave.
+  At(String),
+}
+
+impl JsonTimestamp {
+  /// Reads the time for one event.
+  ///
+  /// The timer is not asked when timestamps are turned off. A timer that fails controls only
+  /// the timestamp, so its failure gives [`JsonTimestamp::Unavailable`] and not an error.
+  #[allow(
+    clippy::single_call_fn,
+    reason = "JSON event formatting names the one place that decides whether the timer is asked and what its failure means"
+  )]
+  fn read(display: FormatDisplay, timer: &impl FormatTime) -> Self {
+    if !display.timestamp() {
+      return Self::Off;
+    }
+    let mut time = String::new();
+    match timer.format_time(&mut Writer::new(&mut time)) {
+      Ok(()) => Self::At(time),
+      Err(fmt::Error) => Self::Unavailable,
+    }
+  }
+}
+
 /// Serializes one JSON event into `writer`.
 #[allow(
   clippy::single_call_fn,
@@ -308,7 +347,7 @@ fn serialize_json_event<S, N>(
   writer: &mut Writer<'_>,
   event: &Event<'_>,
   meta: &Metadata<'_>,
-  timestamp: &str,
+  timestamp: &JsonTimestamp,
 ) -> serde_json::Result<()>
 where
   S: Subscriber + for<'lookup> LookupSpan<'lookup>,
@@ -336,12 +375,16 @@ where
   clippy::single_call_fn,
   reason = "JSON event formatting preserves the header field ordering in one named step"
 )]
-fn serialize_json_header<M>(serializer: &mut M, display: FormatDisplay, meta: &Metadata<'_>, timestamp: &str) -> Result<(), M::Error>
+fn serialize_json_header<M>(serializer: &mut M, display: FormatDisplay, meta: &Metadata<'_>, timestamp: &JsonTimestamp) -> Result<(), M::Error>
 where
   M: SerializeMap,
 {
-  if display.timestamp() {
-    serializer.serialize_entry("timestamp", timestamp)?;
+  match *timestamp {
+    JsonTimestamp::Off => {}
+    // `null` is how JSON says that a known field has no value. A placeholder string here
+    // would make a consumer that parses the field as a time reject the whole line.
+    JsonTimestamp::Unavailable => serializer.serialize_entry("timestamp", &None::<&str>)?,
+    JsonTimestamp::At(ref time) => serializer.serialize_entry("timestamp", time)?,
   }
   if display.level() {
     serializer.serialize_entry("level", &meta.level().as_serde())?;
@@ -484,8 +527,7 @@ where
   where
     S: Subscriber + for<'a> LookupSpan<'a>,
   {
-    let mut timestamp = String::new();
-    self.timer.format_time(&mut Writer::new(&mut timestamp))?;
+    let timestamp = JsonTimestamp::read(self.display, &self.timer);
 
     #[cfg(feature = "tracing-log")]
     let normalized = event.normalized_metadata();
@@ -709,7 +751,10 @@ impl Visit for JsonVisitor<'_> {
 #[cfg(test)]
 mod test {
   use alloc::string::String;
+  use alloc::sync::Arc;
   use core::fmt::Result as FmtResult;
+  use core::sync::atomic::AtomicUsize;
+  use core::sync::atomic::Ordering;
   use std::string;
 
   use strict_test_support::ensure;
@@ -722,9 +767,13 @@ mod test {
   use crate::fmt::format::FmtSpan;
   use crate::fmt::test::MockMakeWriter;
   use crate::fmt::time::FormatTime;
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -945,7 +994,7 @@ mod test {
       let span = tracing::span!(tracing::Level::INFO, "json_span", answer = 42);
       let _span_guard = span.enter();
       tracing::info!("non-object field format");
-    });
+    })?;
 
     let event = parse_as_json(&make_writer)?;
     ensure_eq(
@@ -975,7 +1024,7 @@ mod test {
       let span = tracing::span!(tracing::Level::INFO, "json_span", answer = 42);
       let _span_guard = span.enter();
       tracing::info!("invalid field format");
-    });
+    })?;
 
     let event = parse_as_json(&make_writer)?;
     let field_error = json_path(&event, &["span", "field_error"])?;
@@ -1002,7 +1051,7 @@ mod test {
       .with_thread_ids(false)
       .finish();
 
-    with_default(subscriber, || tracing::info!("thread metadata"));
+    with_default(subscriber, || tracing::info!("thread metadata"))?;
 
     let event = parse_as_json(&make_writer)?;
     let object = ensure_some(event.as_object(), "json event is an object").map_err(|failure| strict_test_support::OptionFailure {
@@ -1025,7 +1074,7 @@ mod test {
       .with_thread_ids(true)
       .finish();
 
-    with_default(subscriber, || tracing::info!("thread id metadata"));
+    with_default(subscriber, || tracing::info!("thread id metadata"))?;
 
     let event = parse_as_json(&make_writer)?;
     let object = ensure_some(event.as_object(), "json event is an object").map_err(|failure| strict_test_support::OptionFailure {
@@ -1050,7 +1099,7 @@ mod test {
       .with_writer(make_writer.clone())
       .finish();
 
-    with_default(subscriber, || tracing::info!("minimal json"));
+    with_default(subscriber, || tracing::info!("minimal json"))?;
 
     let event = parse_as_json(&make_writer)?;
     let object = ensure_some(event.as_object(), "json event is an object").map_err(|failure| strict_test_support::OptionFailure {
@@ -1063,6 +1112,81 @@ mod test {
     ensure(!object.contains_key("span"), "current span is omitted").map(drop)?;
     ensure(!object.contains_key("spans"), "span list is omitted").map(drop)?;
     ensure_json_path_eq(&event, &["fields", "message"], "minimal json", "message remains serialized")
+  }
+
+  /// A timer that counts how often it is asked and never gives a time.
+  #[derive(Clone, Default)]
+  struct BrokenClock {
+    /// How often the timer was asked for a time.
+    asked: Arc<AtomicUsize>,
+  }
+
+  impl FormatTime for BrokenClock {
+    fn format_time(&self, writer: &mut Writer<'_>) -> FmtResult {
+      let _previous = self.asked.fetch_add(1, Ordering::Relaxed);
+      // A timer may fail after it has written part of a time.
+      write!(writer, "half a ti")?;
+      Err(fmt::Error)
+    }
+  }
+
+  #[test]
+  fn json_writes_a_null_timestamp_and_keeps_the_event_when_the_timer_fails() -> Result<(), TestError> {
+    let clock = BrokenClock::default();
+    let make_writer = MockMakeWriter::default();
+    let subscriber = subscriber()
+      .with_timer(clock.clone())
+      .with_writer(make_writer.clone())
+      .finish();
+
+    with_default(subscriber, || tracing::info!("event without a time"))?;
+
+    let event = parse_as_json(&make_writer)?;
+    ensure_eq(
+      json_path(&event, &["timestamp"])?.clone(),
+      Value::Null,
+      "a timer that fails gives a null timestamp",
+    )
+    .map(drop)?;
+    ensure_json_path_eq(&event, &["level"], "INFO", "the level is still written")?;
+    ensure_json_path_eq(
+      &event,
+      &["fields", "message"],
+      "event without a time",
+      "the message is still written",
+    )?;
+    ensure(clock.asked.load(Ordering::Relaxed) == 1, "the timer is asked once for the event")
+      .map(drop)
+      .map_err(TestError::from)
+  }
+
+  #[test]
+  fn json_does_not_ask_the_timer_when_timestamps_are_off() -> Result<(), TestError> {
+    let clock = BrokenClock::default();
+    let make_writer = MockMakeWriter::default();
+    let subscriber = subscriber()
+      .without_time()
+      .with_timer(clock.clone())
+      .with_writer(make_writer.clone())
+      .finish();
+
+    with_default(subscriber, || tracing::info!("event with timestamps off"))?;
+
+    let event = parse_as_json(&make_writer)?;
+    let object = ensure_some(event.as_object(), "json event is an object").map_err(|failure| strict_test_support::OptionFailure {
+      context: failure.context,
+      option:  failure.option.cloned(),
+    })?;
+    ensure(!object.contains_key("timestamp"), "no timestamp entry is written").map(drop)?;
+    ensure_json_path_eq(
+      &event,
+      &["fields", "message"],
+      "event with timestamps off",
+      "the event is written",
+    )?;
+    ensure(clock.asked.load(Ordering::Relaxed) == 0, "the timer is never asked")
+      .map(drop)
+      .map_err(TestError::from)
   }
 
   #[test]
@@ -1093,7 +1217,7 @@ mod test {
         "an event inside the root span",
         "inside-root event message matches",
       )
-    })
+    })?
   }
 
   #[test]
@@ -1134,7 +1258,7 @@ mod test {
 
       drop(parent_span);
       ensure_span_event(&buffer, "close", "parent")
-    })
+    })?
   }
 
   #[test]
@@ -1162,7 +1286,7 @@ mod test {
 
       drop(span);
       ensure_json_message(&buffer, "close")
-    })
+    })?
   }
 
   fn parse_as_json(buffer: &MockMakeWriter) -> Result<Value, TestError> {
@@ -1229,7 +1353,7 @@ mod test {
     let make_writer = MockMakeWriter::default();
     let subscriber = builder.with_writer(make_writer.clone()).with_timer(MockTime).finish();
 
-    let _producer_output = with_default(subscriber, producer);
+    let _producer_output = with_default(subscriber, producer)?;
 
     let actual = {
       let buf = make_writer.buf();
@@ -1254,7 +1378,7 @@ mod test {
     let make_writer = MockMakeWriter::default();
     let subscriber = builder.with_writer(make_writer.clone()).with_timer(MockTime).finish();
 
-    let _producer_output = with_default(subscriber, producer);
+    let _producer_output = with_default(subscriber, producer)?;
 
     let actual = {
       let buf = make_writer.buf();

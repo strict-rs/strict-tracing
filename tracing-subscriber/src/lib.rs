@@ -10,7 +10,7 @@
 //! `tracing-subscriber` is intended for use by both `Subscriber` authors and
 //! application authors using `tracing` to instrument their applications.
 //!
-//! *Compiler support: [requires `rustc` 1.96+][msrv]*
+//! *Compiler support: [requires `rustc` 1.100+][msrv]*
 //!
 //! [msrv]: #supported-rust-versions
 //!
@@ -135,7 +135,7 @@
 //! ## Supported Rust Versions
 //!
 //! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.96. The current Tracing version is not guaranteed to build on
+//! version is 1.100. The current Tracing version is not guaranteed to build on
 //! Rust versions earlier than the minimum supported version.
 //!
 //! Tracing follows the same compiler support policies as the rest of the Tokio
@@ -199,7 +199,7 @@ pub mod util;
 feature! {
     #![feature = "std"]
     pub mod reload;
-    include!("sync.rs");
+    pub mod update;
 }
 
 feature! {
@@ -215,6 +215,7 @@ feature! {
 }
 
 pub use layer::Layer;
+pub use layer::Observer;
 
 feature! {
     #![all(feature = "registry", feature = "std")]
@@ -226,6 +227,10 @@ feature! {
         Registry::default()
     }
 }
+
+/// Tests of behavior that crosses the `layer`, `filter`, `registry` and `reload` modules.
+#[cfg(test)]
+mod tests;
 
 /// Sealing traits for extension traits whose implementors are owned by this
 /// crate.

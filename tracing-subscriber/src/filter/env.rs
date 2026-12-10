@@ -32,7 +32,7 @@ use tracing_core::subscriber::Interest;
 use tracing_core::subscriber::Subscriber;
 use tracing_core::subscriber::SubscriberResult;
 
-use crate::RwLock;
+use parking_lot::RwLock;
 use crate::filter::LevelFilter;
 use crate::filter::ParseError;
 use crate::layer::Context;
@@ -571,7 +571,7 @@ impl EnvFilter {
     // if not, we can avoid the thread local access + iterating over the
     // spans in the current scope.
     if self.has_dynamics && self.dynamics.max_level >= *level {
-      let enabled_by_callsite = metadata.is_span() && try_lock!(self.by_cs.read(), else false).contains_key(&metadata.callsite());
+      let enabled_by_callsite = metadata.is_span() && self.by_cs.read().contains_key(&metadata.callsite());
       if enabled_by_callsite {
         return true;
       }
@@ -621,10 +621,10 @@ impl EnvFilter {
     if !self.has_dynamics {
       return;
     }
-    let by_cs = try_lock!(self.by_cs.read());
+    let by_cs = self.by_cs.read();
     if let Some(cs) = by_cs.get(&attrs.metadata().callsite()) {
       let span = cs.to_span_match(attrs);
-      let _previous = try_lock!(self.by_id.write()).insert(id, span);
+      let _previous = self.by_id.write().insert(id, span);
     }
   }
 
@@ -690,19 +690,19 @@ impl EnvFilter {
 
   /// Returns whether the dynamic matcher map contains the span.
   fn cares_about_span(&self, id: span::Id) -> bool {
-    let spans = try_lock!(self.by_id.read(), else return false);
+    let spans = self.by_id.read();
     spans.contains_key(&id)
   }
 
   /// Returns the dynamic level currently enabled by a span.
   fn span_level(&self, id: span::Id) -> Option<LevelFilter> {
-    let spans = try_lock!(self.by_id.read(), else return None);
+    let spans = self.by_id.read();
     spans.get(&id).map(directive::SpanMatcher::level)
   }
 
   /// Records span fields into a dynamic matcher.
   fn record_span(&self, id: span::Id, values: &span::Record<'_>) {
-    let spans = try_lock!(self.by_id.read());
+    let spans = self.by_id.read();
     if let Some(span_matcher) = spans.get(&id) {
       span_matcher.record_update(values);
     }
@@ -715,7 +715,7 @@ impl EnvFilter {
       return;
     }
 
-    let mut spans = try_lock!(self.by_id.write());
+    let mut spans = self.by_id.write();
     let _removed = spans.remove(&id);
   }
 
@@ -745,7 +745,7 @@ impl EnvFilter {
       // should always be enabled, since it influences filtering.
       match self.dynamics.matcher(metadata) {
         directive::CallsiteMatchResult::Matched(matcher) => {
-          let mut by_cs = try_lock!(self.by_cs.write(), else return self.base_interest());
+          let mut by_cs = self.by_cs.write();
           let _previous = by_cs.insert(metadata.callsite(), *matcher);
           drop(by_cs);
           return Interest::always();

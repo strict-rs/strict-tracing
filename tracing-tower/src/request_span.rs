@@ -315,6 +315,10 @@ where
   G: GetSpan<R> + Clone,
 {
   /// Creates a new request-instrumenting service.
+  #[allow(
+    clippy::single_call_fn,
+    reason = "public constructor is shared by direct service users, `InstrumentableService` and the tower Layer adapter"
+  )]
   pub fn new(inner: S, get_span: G) -> Self {
     Self {
       get_span,

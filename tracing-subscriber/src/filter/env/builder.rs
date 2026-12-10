@@ -14,7 +14,7 @@ use super::EnvFilter;
 use super::FromEnvError;
 use super::directive::Directive;
 use super::directive;
-use crate::RwLock;
+use parking_lot::RwLock;
 use crate::filter::ParseError;
 
 /// A [builder] for constructing new [`EnvFilter`]s.
@@ -420,6 +420,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -482,7 +485,7 @@ mod tests {
     let parsed = Builder::default().parse("valid_builder_target=warn,builder_test=fake_level");
 
     ensure(parsed.is_err(), "strict parsing should reject any invalid directive").map(drop)?;
-    let error_text = parsed.err().map(|error| error.to_string()).unwrap_or_default();
+    let error_text = parsed.err().map_or_default(|error| error.to_string());
     ensure_contains(
       error_text,
       String::from("error parsing level filter"),
@@ -518,7 +521,7 @@ mod tests {
 
     let missing = builder.try_parse_env();
     ensure(missing.is_err(), "try_parse_env should reject an unset custom environment variable").map(drop)?;
-    let error_text = missing.err().map(|error| error.to_string()).unwrap_or_default();
+    let error_text = missing.err().map_or_default(|error| error.to_string());
     ensure_contains(
       error_text,
       String::from("environment variable not found"),
@@ -563,7 +566,7 @@ mod tests {
       let span_guard = tracing::info_span!("name_span", name = "alice-bob").entered();
       tracing::debug!(target: "builder_regex_target", "field matcher polarity");
       drop(span_guard);
-    });
+    })?;
 
     ensure_ok(
       handle.finished(),

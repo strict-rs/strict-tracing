@@ -4,14 +4,17 @@
 #[cfg(test)]
 mod tests {
 
-  use tracing_core::dispatcher;
+  use tracing::subscriber::GlobalDefaultError;
   use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
-    ResultDispatcherSetGlobalDefaultError(#[from] strict_test_support::ResultFailure<dispatcher::SetGlobalDefaultError>),
+    ResultSubscriberGlobalDefaultError(#[from] strict_test_support::ResultFailure<GlobalDefaultError>),
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
     ResultSubscriberError(#[from] strict_test_support::ResultFailure<SubscriberError>),
@@ -46,7 +49,7 @@ mod tests {
       .run_with_handle();
 
     // Set a scoped default subscriber, returning a guard.
-    let guard = set_default(scoped);
+    let guard = set_default(scoped)?;
     tracing::info!("before global");
 
     // Now, set the global default.

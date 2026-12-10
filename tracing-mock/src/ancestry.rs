@@ -8,8 +8,8 @@ use tracing_core::Event;
 use tracing_core::span;
 use tracing_core::span::Attributes;
 
-use crate::failure::ExpectationError;
-use crate::failure::ExpectationResult;
+use crate::expect::ExpectationError;
+use crate::expect::ExpectationResult;
 use crate::span::ActualSpan;
 use crate::span::ExpectedSpan;
 

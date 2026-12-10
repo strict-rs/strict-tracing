@@ -330,6 +330,8 @@ pub use tracing_core::span::Record;
 use crate::Metadata;
 use crate::dispatcher;
 use crate::dispatcher::Dispatch;
+use crate::dispatcher::Operation;
+use crate::dispatcher::ok_or_report;
 use crate::field;
 use crate::sealed::Sealed;
 
@@ -567,16 +569,14 @@ impl Span {
   #[must_use]
   pub fn current() -> Self {
     dispatcher::get_default(|dispatch| {
-      let current = match dispatch.current_span() {
-        Ok(current) => current,
-        Err(_error) => return Self::none(),
+      let Some(current) = ok_or_report(Operation::CurrentSpan, dispatch.current_span()) else {
+        return Self::none();
       };
       let Some((id, meta)) = current.into_inner() else {
         return Self::none();
       };
-      let cloned_id = match dispatch.clone_span(id) {
-        Ok(cloned_id) => cloned_id,
-        Err(_error) => return Self::none(),
+      let Some(cloned_id) = ok_or_report(Operation::CloneSpan, dispatch.clone_span(id)) else {
+        return Self::none();
       };
       Self {
         inner: Some(Inner::new(cloned_id, dispatch)),
@@ -587,7 +587,7 @@ impl Span {
 
   /// Construct a span from subscriber-provided attributes.
   fn make_with(meta: &'static Metadata<'static>, attrs: &Attributes<'_>, dispatch: &Dispatch) -> Self {
-    let Ok(id) = dispatch.new_span(attrs) else {
+    let Some(id) = ok_or_report(Operation::NewSpan, dispatch.new_span(attrs)) else {
       return Self::new_disabled(meta);
     };
     let inner = Some(Inner::new(id, dispatch));
@@ -1065,7 +1065,7 @@ impl Span {
   /// Enter this span and notify log subscribers when configured.
   fn do_enter(&self) {
     if let Some(inner) = self.inner.as_ref() {
-      let _ignored = inner.subscriber.enter(inner.id);
+      let _entered = ok_or_report(Operation::Enter, inner.subscriber.enter(inner.id));
     }
 
     if_log_enabled! { crate::Level::TRACE, {
@@ -1082,7 +1082,7 @@ impl Span {
   /// Exit this span and notify log subscribers when configured.
   fn do_exit(&self) {
     if let Some(inner) = self.inner.as_ref() {
-      let _ignored = inner.subscriber.exit(inner.id);
+      let _exited = ok_or_report(Operation::Exit, inner.subscriber.exit(inner.id));
     }
 
     if_log_enabled! { crate::Level::TRACE, {
@@ -1525,7 +1525,7 @@ impl<'a> From<&'a EnteredSpan> for Option<Id> {
 impl Drop for Span {
   fn drop(&mut self) {
     if let Some(inner) = self.inner.as_ref() {
-      let _ignored = inner.subscriber.try_close(inner.id);
+      let _closed = ok_or_report(Operation::Close, inner.subscriber.try_close(inner.id));
     }
 
     if_log_enabled! { crate::Level::TRACE, {
@@ -1559,7 +1559,7 @@ impl Inner {
   /// returns `Ok(())` if the other span was added as a precedent of this
   /// span, or an error if this was not possible.
   fn follows_from(&self, from: Id) {
-    let _ignored = self.subscriber.record_follows_from(self.id, from);
+    let _recorded = ok_or_report(Operation::FollowsFrom, self.subscriber.record_follows_from(self.id, from));
   }
 
   /// Returns the span's ID.
@@ -1569,7 +1569,7 @@ impl Inner {
 
   /// Records values on this span.
   fn record(&self, values: &Record<'_>) {
-    let _ignored = self.subscriber.record(self.id, values);
+    let _recorded = ok_or_report(Operation::Record, self.subscriber.record(self.id, values));
   }
 
   /// Construct an enabled span inner handle.
@@ -1595,10 +1595,7 @@ impl Hash for Inner {
 
 impl Clone for Inner {
   fn clone(&self) -> Self {
-    let id = match self.subscriber.clone_span(self.id) {
-      Ok(id) => id,
-      Err(_error) => self.id,
-    };
+    let id = ok_or_report(Operation::CloneSpan, self.subscriber.clone_span(self.id)).unwrap_or(self.id);
     Self {
       id,
       subscriber: self.subscriber.clone(),

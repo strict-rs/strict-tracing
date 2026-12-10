@@ -1,0 +1,13 @@
+error[E0599]: the associated function or constant `new` exists for struct `ObserverLayer<LevelFilter, Registry>`, but its trait bounds were not satisfied
+ --> tests/ui/fail/filter_as_observer.rs:6:58
+  |
+6 |     let _layer = ObserverLayer::<LevelFilter, Registry>::new(LevelFilter::INFO);
+  |                                                          ^^^ associated function or constant cannot be called on `ObserverLayer<LevelFilter, Registry>` due to unsatisfied trait bounds
+  |
+ ::: $WORKSPACE/tracing-core/src/metadata.rs
+  |
+  | pub struct LevelFilter(Option<Level>);
+  | ---------------------- doesn't satisfy `LevelFilter: Observer<Registry>`
+  |
+  = note: the following trait bounds were not satisfied:
+          `LevelFilter: Observer<Registry>`

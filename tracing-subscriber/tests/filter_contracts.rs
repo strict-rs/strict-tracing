@@ -10,6 +10,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -48,7 +51,7 @@ mod tests {
       tracing::info!(target: "other_target", "disabled by target");
       tracing::info!(target: "filter_contract_target", "enabled by target");
       tracing::debug!(target: "filter_contract_target", "disabled by level");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "target directive enables only matching events").map_err(TestError::from)
   }
@@ -58,7 +61,7 @@ mod tests {
     let invalid = EnvFilter::try_new("filter_contract_target[broken");
 
     ensure(invalid.is_err(), "invalid directive is rejected").map(drop)?;
-    let parse_error = invalid.err().map(|error| error.to_string()).unwrap_or_default();
+    let parse_error = invalid.err().map_or_default(|error| error.to_string());
     ensure_contains(
       parse_error,
       String::from("invalid filter directive"),
@@ -104,7 +107,7 @@ mod tests {
       tracing::info!(target: "other_target", "enabled by less-specific info");
       tracing::debug!(target: "other_target", "disabled by less-specific info");
       tracing::trace!(target: "filter_contract_target", "enabled by specific trace");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "more-specific directive overrides the default level").map_err(TestError::from)
   }
@@ -150,7 +153,7 @@ mod tests {
       let f64_guard = tracing::info_span!("f64_span", float = 1.5_f64).entered();
       tracing::debug!(target: "f64_target", "enabled by f64");
       drop(f64_guard);
-    });
+    })?;
 
     ensure_ok(handle.finished(), "primitive field filters enable matching spans").map_err(TestError::from)
   }
@@ -187,7 +190,7 @@ mod tests {
       let exact_guard = tracing::info_span!("name_span", name = "alice").entered();
       tracing::debug!(target: "name_target", "enabled by exact value");
       drop(exact_guard);
-    });
+    })?;
 
     ensure_ok(handle.finished(), "field filters reject mismatched values and accept exact matches").map_err(TestError::from)
   }

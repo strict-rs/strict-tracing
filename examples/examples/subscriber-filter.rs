@@ -8,7 +8,7 @@ use tracing::subscriber;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt;
 
-fn main() {
+fn main() -> Result<(), subscriber::SubscriberError> {
   let subscriber = fmt::Subscriber::builder()
     .with_env_filter(EnvFilter::from_default_env())
     .finish();
@@ -23,5 +23,5 @@ fn main() {
       message = "yak shaving completed.",
       all_yaks_shaved = number_shaved == number_of_yaks,
     );
-  });
+  })
 }

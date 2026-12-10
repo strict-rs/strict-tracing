@@ -1,0 +1,23 @@
+error[E0277]: `NeitherRole` cannot be added to a subscriber of type `Registry`
+ --> tests/ui/fail/neither_role.rs:6:59
+  |
+6 |     let _subscriber = tracing_subscriber::registry().with(NeitherRole);
+  |                                                      ---- ^^^^^^^^^^^ this type implements neither `Layer` nor `Observer` for that subscriber
+  |                                                      |
+  |                                                      required by a bound introduced by this call
+  |
+help: the trait `IntoLayer<Registry, _>` is not implemented for `NeitherRole`
+ --> tests/ui/fail/neither_role.rs:3:1
+  |
+3 | struct NeitherRole;
+  | ^^^^^^^^^^^^^^^^^^
+  = note: implement `Observer` for a type that only records spans and events, or `Layer` for a type that also filters them
+note: required by a bound in `with`
+ --> src/layer.rs
+  |
+  | pub trait SubscriberExt: Subscriber + sealed::Sealed {
+...
+  |   fn with<L, Role>(self, layer: L) -> Layered<L::Layer, Self>
+  |   where
+  |     L: IntoLayer<Self, Role>,
+  |        ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `__tracing_subscriber_SubscriberExt::with`

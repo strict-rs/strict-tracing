@@ -15,19 +15,22 @@ use tracing_subscriber::fmt::FormattedFields;
 use tracing_subscriber::fmt::format::DefaultFields;
 use tracing_subscriber::fmt::format::FormatFields;
 use tracing_subscriber::layer;
-use tracing_subscriber::layer::Layer;
+use tracing_subscriber::layer::Observer;
 use tracing_subscriber::registry::LookupSpan;
 
 use crate::SpanTraceVisitor;
 use crate::WithContext;
 
-/// A subscriber [`Layer`] that enables capturing [`SpanTrace`]s.
+/// A subscriber layer that enables capturing [`SpanTrace`]s.
 ///
 /// Optionally, this type may be constructed with a [field formatter] to use
 /// when formatting the fields of each span in a trace. When no formatter is
 /// provided, the [default format] is used instead.
 ///
-/// [`Layer`]: tracing_subscriber::layer::Layer
+/// This type is an [`Observer`]: it records span fields and never disables a
+/// span or event. Add it to a subscriber with `.with(...)` like any layer.
+///
+/// [`Observer`]: tracing_subscriber::layer::Observer
 /// [`SpanTrace`]: super::SpanTrace
 /// [field formatter]: tracing_subscriber::fmt::FormatFields
 /// [default format]: tracing_subscriber::fmt::format::DefaultFields
@@ -42,7 +45,7 @@ pub struct ErrorLayer<S, F = DefaultFields> {
   _subscriber: PhantomData<fn(S)>,
 }
 
-impl<S, F> Layer<S> for ErrorLayer<S, F>
+impl<S, F> Observer<S> for ErrorLayer<S, F>
 where
   S: Subscriber + for<'span> LookupSpan<'span>,
   F: for<'writer> FormatFields<'writer> + 'static,
@@ -54,7 +57,7 @@ where
       return Ok(());
     };
 
-    if span_ref.extensions().get::<FormattedFields<F>>().is_some() {
+    if span_ref.extensions().contains::<FormattedFields<F>>() {
       return Ok(());
     }
 
@@ -63,7 +66,7 @@ where
       return Ok(());
     };
 
-    if span_ref.extensions().get::<FormattedFields<F>>().is_some() {
+    if span_ref.extensions().contains::<FormattedFields<F>>() {
       return Ok(());
     }
 
@@ -118,9 +121,12 @@ where
     for scope_span in captured_span.scope() {
       let formatted_fields = {
         let extensions = scope_span.extensions();
-        extensions
-          .get::<FormattedFields<F>>()
-          .map_or(Cow::Borrowed(""), |stored_fields| Cow::Owned(stored_fields.fields().to_owned()))
+        // Fields that are absent, or that an unfinished update left half-changed, are shown
+        // as no fields. The span is still visited.
+        match extensions.get::<FormattedFields<F>>() {
+          Ok(Some(stored_fields)) => Cow::Owned(stored_fields.fields().to_owned()),
+          Ok(None) | Err(_) => Cow::Borrowed(""),
+        }
       };
 
       let continue_visiting = visitor(scope_span.metadata(), formatted_fields.as_ref());
@@ -156,9 +162,13 @@ mod tests {
   use std::any::TypeId;
   use std::fmt;
 
+  use tracing::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -178,7 +188,7 @@ mod tests {
 
   use super::DefaultFields;
   use super::ErrorLayer;
-  use super::Layer;
+  use super::Observer;
   use crate::SpanTrace;
   use crate::SpanTraceStatus;
   use crate::WithContext;
@@ -187,9 +197,9 @@ mod tests {
   fn downcast_ref_by_id_exposes_layer_and_context_only() -> Result<(), TestError> {
     let layer = ErrorLayer::<Registry>::default();
 
-    let layer_ref = <ErrorLayer<Registry> as Layer<Registry>>::downcast_ref_by_id(&layer, TypeId::of::<ErrorLayer<Registry>>());
-    let context_ref = <ErrorLayer<Registry> as Layer<Registry>>::downcast_ref_by_id(&layer, TypeId::of::<WithContext>());
-    let unrelated_ref = <ErrorLayer<Registry> as Layer<Registry>>::downcast_ref_by_id(&layer, TypeId::of::<String>());
+    let layer_ref = <ErrorLayer<Registry> as Observer<Registry>>::downcast_ref_by_id(&layer, TypeId::of::<ErrorLayer<Registry>>());
+    let context_ref = <ErrorLayer<Registry> as Observer<Registry>>::downcast_ref_by_id(&layer, TypeId::of::<WithContext>());
+    let unrelated_ref = <ErrorLayer<Registry> as Observer<Registry>>::downcast_ref_by_id(&layer, TypeId::of::<String>());
 
     ensure(layer_ref.is_some(), "error layer downcasts to its concrete type").map(drop)?;
     ensure(context_ref.is_some(), "error layer downcasts to its context callback").map(drop)?;
@@ -227,7 +237,7 @@ mod tests {
       let span = tracing::info_span!("failing fields", answer = 42);
       let _guard = span.enter();
       SpanTrace::capture()
-    });
+    })?;
     let mut visited_name = String::new();
     let mut visited_fields = String::from("not visited");
 

@@ -25,6 +25,16 @@ mod nested_target_tests {
   use tracing::subscriber::with_default;
   use tracing_attributes::instrument;
   use tracing_core::subscriber::SubscriberError;
+  /// Native failures from these behavioral checks.
+  #[derive(Debug, thiserror::Error)]
+  enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
+    /// The mock expectations were not met.
+    #[error(transparent)]
+    Finished(#[from] ResultFailure<SubscriberError>),
+  }
   use tracing_mock::*;
 
   use super::ROOT_MODULE_PATH;
@@ -48,7 +58,7 @@ mod nested_target_tests {
   fn nested_custom_target() {}
 
   #[test]
-  fn default_targets() -> Result<(), ResultFailure<SubscriberError>> {
+  fn default_targets() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .new_span(expect::span().named("default_target").with_target(ROOT_MODULE_PATH))
       .enter(expect::span().named("default_target").with_target(ROOT_MODULE_PATH))
@@ -62,14 +72,14 @@ mod nested_target_tests {
     with_default(subscriber, || {
       default_target();
       nested_default_target();
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
   }
 
   #[test]
-  fn custom_targets() -> Result<(), ResultFailure<SubscriberError>> {
+  fn custom_targets() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .new_span(expect::span().named("custom_target").with_target("my_target"))
       .enter(expect::span().named("custom_target").with_target("my_target"))
@@ -83,7 +93,7 @@ mod nested_target_tests {
     with_default(subscriber, || {
       custom_target();
       nested_custom_target();
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())

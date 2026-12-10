@@ -18,7 +18,7 @@ use criterion::criterion_main;
 use log::SetLoggerError;
 use log::trace;
 use tracing::subscriber;
-use tracing::subscriber::SetGlobalDefaultError;
+use tracing::subscriber::GlobalDefaultError;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::FmtSubscriber;
 use tracing_subscriber::filter::ParseError;
@@ -37,7 +37,7 @@ enum BenchmarkSetupError {
   /// The process-global `LogTracer` could not be installed.
   LogTracer(SetLoggerError),
   /// The process-global tracing subscriber could not be installed.
-  GlobalSubscriber(SetGlobalDefaultError),
+  GlobalSubscriber(GlobalDefaultError),
 }
 
 impl fmt::Display for BenchmarkSetupError {

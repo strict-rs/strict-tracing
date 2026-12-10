@@ -103,17 +103,19 @@ but instead used to locally override the default subscriber. For example:
 use tracing::{info, Level};
 use tracing_subscriber;
 
-fn main() {
+fn main() -> Result<(), tracing::subscriber::SubscriberError> {
     let subscriber = tracing_subscriber::fmt()
         // filter spans/events with level TRACE or higher.
         .with_max_level(Level::TRACE)
         // build but do not install the subscriber.
         .finish();
 
+    // `with_default` returns an error if the subscriber cannot be registered.
     tracing::subscriber::with_default(subscriber, || {
         info!("This will be logged to stdout");
-    });
+    })?;
     info!("This will _not_ be logged to stdout");
+    Ok(())
 }
 ```
 
@@ -266,7 +268,7 @@ attachment that `Future::instrument` does.
 ## Supported Rust Versions
 
 Tracing is built against the latest stable release. The minimum supported
-version is 1.96. The current Tracing version is not guaranteed to build on Rust
+version is 1.100. The current Tracing version is not guaranteed to build on Rust
 versions earlier than the minimum supported version.
 
 Tracing follows the same compiler support policies as the rest of the Tokio

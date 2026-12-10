@@ -9,7 +9,10 @@ use tracing_core::Event;
 use tracing_core::Interest;
 use tracing_core::LevelFilter;
 use tracing_core::Subscriber;
+use tracing_core::SubscriberError;
 use tracing_core::SubscriberResult;
+use tracing_core::dispatcher::Operation;
+use tracing_core::dispatcher::ok_or_report;
 use tracing_core::metadata::Metadata;
 use tracing_core::span;
 
@@ -42,9 +45,14 @@ pub struct Layered<L, I, S = I> {
   inner: I,
 
   /// Per-layer filter state used to combine `Interest`s and max level hints.
-  filters: LayeredFilterState,
+  filters:      LayeredFilterState,
+  /// The error `self.layer` returned from `on_layer` when it was attached to `self.inner`.
+  ///
+  /// Attaching cannot return an error to its caller, so the error is kept here and returned
+  /// when this subscriber is registered as a dispatch.
+  attach_error: Option<SubscriberError>,
   /// Tracks the subscriber type parameter when this value is a nested layer.
-  _s:      PhantomData<fn(S)>,
+  _s:           PhantomData<fn(S)>,
 }
 
 /// Compact per-layer filter flags for a [`Layered`] value.
@@ -108,8 +116,12 @@ where
   I: Subscriber,
 {
   fn on_register_dispatch(&self, subscriber: &Dispatch) -> SubscriberResult {
-    self.inner.on_register_dispatch(subscriber)?;
-    self.layer.on_register_dispatch(subscriber)
+    let attached = self.attach_error.clone().map_or(Ok(()), Err);
+    SubscriberError::all([
+      attached,
+      self.inner.on_register_dispatch(subscriber),
+      self.layer.on_register_dispatch(subscriber),
+    ])
   }
 
   fn register_callsite(&self, metadata: &'static Metadata<'static>) -> SubscriberResult<Interest> {
@@ -134,8 +146,10 @@ where
   }
 
   fn max_level_hint(&self) -> Option<LevelFilter> {
+    // A layer that cannot state its hint is treated as having none, which never hides a level.
+    let layer_hint = ok_or_report(Operation::MaxLevelHint, self.layer.max_level_hint()).flatten();
     self.pick_level_hint(
-      self.layer.max_level_hint().ok().flatten(),
+      layer_hint,
       self.inner.max_level_hint(),
       self.inner.downcast_ref_by_id(TypeId::of::<super::NoneLayerMarker>()).is_some(),
     )
@@ -143,18 +157,21 @@ where
 
   fn new_span(&self, span: &span::Attributes<'_>) -> SubscriberResult<span::Id> {
     let id = self.inner.new_span(span)?;
-    self.layer.on_new_span(span, id, self.ctx())?;
+    // The span exists once the inner subscriber has created it. Its id is returned whatever the
+    // layer does, because a caller without the id could never close the span.
+    let _notified = ok_or_report(Operation::NewSpan, self.layer.on_new_span(span, id, self.ctx()));
     Ok(id)
   }
 
   fn record(&self, span: span::Id, values: &span::Record<'_>) -> SubscriberResult {
-    self.inner.record(span, values)?;
-    self.layer.on_record(span, values, self.ctx())
+    SubscriberError::both(self.inner.record(span, values), self.layer.on_record(span, values, self.ctx()))
   }
 
   fn record_follows_from(&self, span: span::Id, follows: span::Id) -> SubscriberResult {
-    self.inner.record_follows_from(span, follows)?;
-    self.layer.on_follows_from(span, follows, self.ctx())
+    SubscriberError::both(
+      self.inner.record_follows_from(span, follows),
+      self.layer.on_follows_from(span, follows, self.ctx()),
+    )
   }
 
   fn event_enabled(&self, event: &Event<'_>) -> SubscriberResult<bool> {
@@ -168,24 +185,23 @@ where
   }
 
   fn event(&self, event: &Event<'_>) -> SubscriberResult {
-    self.inner.event(event)?;
-    self.layer.on_event(event, self.ctx())
+    SubscriberError::both(self.inner.event(event), self.layer.on_event(event, self.ctx()))
   }
 
   fn enter(&self, span: span::Id) -> SubscriberResult {
-    self.inner.enter(span)?;
-    self.layer.on_enter(span, self.ctx())
+    SubscriberError::both(self.inner.enter(span), self.layer.on_enter(span, self.ctx()))
   }
 
   fn exit(&self, span: span::Id) -> SubscriberResult {
-    self.inner.exit(span)?;
-    self.layer.on_exit(span, self.ctx())
+    SubscriberError::both(self.inner.exit(span), self.layer.on_exit(span, self.ctx()))
   }
 
   fn clone_span(&self, old: span::Id) -> SubscriberResult<span::Id> {
     let new = self.inner.clone_span(old)?;
     if new != old {
-      self.layer.on_id_change(old, new, self.ctx())?;
+      // The inner subscriber has already counted the new handle, so its id is returned
+      // whatever the layer does.
+      let _notified = ok_or_report(Operation::CloneSpan, self.layer.on_id_change(old, new, self.ctx()));
     }
     Ok(new)
   }
@@ -201,7 +217,9 @@ where
       #[cfg(all(feature = "registry", feature = "std"))]
       let _closed = close_handle.as_mut().map(CloseSpan::set_closing);
 
-      self.layer.on_close(id, self.ctx())?;
+      // The inner subscriber has closed the span. That is returned whatever the layer does, so
+      // that every layer above this one is told and the registry can clear the span.
+      let _notified = ok_or_report(Operation::Close, self.layer.on_close(id, self.ctx()));
       Ok(true)
     } else {
       Ok(false)
@@ -250,13 +268,14 @@ where
   S: Subscriber,
 {
   fn on_register_dispatch(&self, subscriber: &Dispatch) -> SubscriberResult {
-    self.layer.on_register_dispatch(subscriber)?;
-    self.inner.on_register_dispatch(subscriber)
+    SubscriberError::both(
+      self.layer.on_register_dispatch(subscriber),
+      self.inner.on_register_dispatch(subscriber),
+    )
   }
 
-  fn on_layer(&mut self, subscriber: &mut S) {
-    self.layer.on_layer(subscriber);
-    self.inner.on_layer(subscriber);
+  fn on_layer(&mut self, subscriber: &mut S) -> SubscriberResult {
+    SubscriberError::both(self.layer.on_layer(subscriber), self.inner.on_layer(subscriber))
   }
 
   fn register_callsite(&self, metadata: &'static Metadata<'static>) -> SubscriberResult<Interest> {
@@ -283,20 +302,26 @@ where
 
   #[inline]
   fn on_new_span(&self, attrs: &span::Attributes<'_>, id: span::Id, ctx: Context<'_, S>) -> SubscriberResult {
-    self.inner.on_new_span(attrs, id, ctx.clone())?;
-    self.layer.on_new_span(attrs, id, ctx)
+    SubscriberError::both(
+      self.inner.on_new_span(attrs, id, ctx.clone()),
+      self.layer.on_new_span(attrs, id, ctx),
+    )
   }
 
   #[inline]
   fn on_record(&self, span: span::Id, values: &span::Record<'_>, ctx: Context<'_, S>) -> SubscriberResult {
-    self.inner.on_record(span, values, ctx.clone())?;
-    self.layer.on_record(span, values, ctx)
+    SubscriberError::both(
+      self.inner.on_record(span, values, ctx.clone()),
+      self.layer.on_record(span, values, ctx),
+    )
   }
 
   #[inline]
   fn on_follows_from(&self, span: span::Id, follows: span::Id, ctx: Context<'_, S>) -> SubscriberResult {
-    self.inner.on_follows_from(span, follows, ctx.clone())?;
-    self.layer.on_follows_from(span, follows, ctx)
+    SubscriberError::both(
+      self.inner.on_follows_from(span, follows, ctx.clone()),
+      self.layer.on_follows_from(span, follows, ctx),
+    )
   }
 
   #[inline]
@@ -312,32 +337,30 @@ where
 
   #[inline]
   fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) -> SubscriberResult {
-    self.inner.on_event(event, ctx.clone())?;
-    self.layer.on_event(event, ctx)
+    SubscriberError::both(self.inner.on_event(event, ctx.clone()), self.layer.on_event(event, ctx))
   }
 
   #[inline]
   fn on_enter(&self, id: span::Id, ctx: Context<'_, S>) -> SubscriberResult {
-    self.inner.on_enter(id, ctx.clone())?;
-    self.layer.on_enter(id, ctx)
+    SubscriberError::both(self.inner.on_enter(id, ctx.clone()), self.layer.on_enter(id, ctx))
   }
 
   #[inline]
   fn on_exit(&self, id: span::Id, ctx: Context<'_, S>) -> SubscriberResult {
-    self.inner.on_exit(id, ctx.clone())?;
-    self.layer.on_exit(id, ctx)
+    SubscriberError::both(self.inner.on_exit(id, ctx.clone()), self.layer.on_exit(id, ctx))
   }
 
   #[inline]
   fn on_close(&self, id: span::Id, ctx: Context<'_, S>) -> SubscriberResult {
-    self.inner.on_close(id, ctx.clone())?;
-    self.layer.on_close(id, ctx)
+    SubscriberError::both(self.inner.on_close(id, ctx.clone()), self.layer.on_close(id, ctx))
   }
 
   #[inline]
   fn on_id_change(&self, old: span::Id, new: span::Id, ctx: Context<'_, S>) -> SubscriberResult {
-    self.inner.on_id_change(old, new, ctx.clone())?;
-    self.layer.on_id_change(old, new, ctx)
+    SubscriberError::both(
+      self.inner.on_id_change(old, new, ctx.clone()),
+      self.layer.on_id_change(old, new, ctx),
+    )
   }
 
   #[doc(hidden)]
@@ -440,8 +463,19 @@ where
       layer,
       inner,
       filters,
+      attach_error: None,
       _s: PhantomData,
     }
+  }
+
+  /// Keeps the result of attaching the layer to the inner subscriber.
+  #[allow(
+    clippy::single_call_fn,
+    reason = "names the step that carries an attach failure from `Layer::with_subscriber` to dispatch registration"
+  )]
+  pub(super) fn with_attach_result(mut self, attached: SubscriberResult) -> Self {
+    self.attach_error = attached.err();
+    self
   }
 
   /// Combines outer and inner callsite interest.

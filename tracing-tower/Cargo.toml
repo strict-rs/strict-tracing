@@ -21,12 +21,12 @@ readme = "README.md"
 [features]
 default = ["tower-layer", "tower-make"]
 tower-layer = ["dep:tower-layer"]
-tower-make = ["dep:tower_make", "dep:pin-project-lite"]
+tower-make = ["dep:tower_make", "dep:pin-project-lite", "dep:futures"]
 http = ["dep:http"]
 
 [dependencies]
 tracing = { workspace = true, features = ["std"] }
-futures = { workspace = true, default-features = true }
+futures = { workspace = true, default-features = true, optional = true }
 tower-service = { workspace = true }
 tower-layer = { workspace = true, optional = true }
 tower_make = { workspace = true, optional = true }

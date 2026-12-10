@@ -20,8 +20,10 @@
 //! for the entire process.
 //!
 //! To use either of these functions, we must first wrap our subscriber in a
-//! [`Dispatch`], a cloneable, type-erased reference to a subscriber. For
-//! example:
+//! [`Dispatch`], a cloneable, type-erased reference to a subscriber.
+//! [`Dispatch::new`] registers the subscriber and returns the subscriber's
+//! error if it cannot be registered, so a `Dispatch` always refers to a
+//! registered subscriber. For example:
 //! ```rust
 //! # pub struct FooSubscriber;
 //! # use tracing_core::{
@@ -42,7 +44,8 @@
 //! use dispatcher::Dispatch;
 //!
 //! let my_subscriber = FooSubscriber::new();
-//! let my_dispatch = Dispatch::new(my_subscriber);
+//! let my_dispatch = Dispatch::new(my_subscriber)?;
+//! # Ok::<(), tracing_core::subscriber::SubscriberError>(())
 //! ```
 //! Then, we can use [`with_default`] to set our `Dispatch` as the default for
 //! the duration of a block:
@@ -64,7 +67,7 @@
 //! # }
 //! # impl FooSubscriber { fn new() -> Self { FooSubscriber } }
 //! # let my_subscriber = FooSubscriber::new();
-//! # let my_dispatch = dispatcher::Dispatch::new(my_subscriber);
+//! # let my_dispatch = dispatcher::Dispatch::new(my_subscriber)?;
 //! // no default subscriber
 //!
 //! # #[cfg(feature = "std")]
@@ -73,6 +76,7 @@
 //! });
 //!
 //! // no default subscriber again
+//! # Ok::<(), tracing_core::subscriber::SubscriberError>(())
 //! ```
 //! It's important to note that `with_default` will not propagate the current
 //! thread's default subscriber to any threads spawned within the `with_default`
@@ -100,12 +104,13 @@
 //! # }
 //! # impl FooSubscriber { fn new() -> Self { FooSubscriber } }
 //! # let my_subscriber = FooSubscriber::new();
-//! # let my_dispatch = dispatcher::Dispatch::new(my_subscriber);
+//! # let my_dispatch = dispatcher::Dispatch::new(my_subscriber)?;
 //! // no default subscriber
 //!
 //! let _result = dispatcher::set_global_default(my_dispatch);
 //!
 //! // `my_subscriber` is now the default
+//! # Ok::<(), tracing_core::subscriber::SubscriberError>(())
 //! ```
 //!
 //! <pre class="ignore" style="white-space:normal;font:inherit;">
@@ -126,6 +131,7 @@
 use alloc::sync::Arc;
 use alloc::sync::Weak;
 use core::any::Any;
+use core::convert::Infallible;
 use core::error;
 use core::fmt;
 use core::sync::atomic::AtomicBool;
@@ -148,13 +154,45 @@ use crate::span;
 use crate::subscriber;
 use crate::subscriber::NoSubscriber;
 use crate::subscriber::Subscriber;
+use crate::subscriber::SubscriberError;
 use crate::subscriber::SubscriberResult;
 
+mod unreturned;
+
+pub use self::unreturned::Operation;
+pub use self::unreturned::SetUnreturnedHandlerError;
+pub use self::unreturned::UnreturnedHandler;
+pub use self::unreturned::ok_or_report;
+pub use self::unreturned::report_unreturned;
+pub use self::unreturned::set_unreturned_handler;
+pub use self::unreturned::unreported_before;
+pub use self::unreturned::unreturned_count;
+
 /// `Dispatch` trace data to a [`Subscriber`].
+///
+/// A `Dispatch` exists only for a subscriber that registered successfully: [`Dispatch::new`]
+/// returns the subscriber's registration error instead of a dispatch.
 #[derive(Clone)]
 pub struct Dispatch {
   /// Subscriber target receiving forwarded trace data.
   subscriber: Kind<Arc<dyn Subscriber + Send + Sync>>,
+}
+
+/// Conversion into a [`Dispatch`].
+///
+/// A [`Subscriber`] has to be registered first, which can fail, so its conversion returns a
+/// [`SubscriberError`]. A [`Dispatch`] is already registered, so its conversion cannot fail.
+/// Builders that finish into a subscriber implement this trait as well.
+pub trait TryIntoDispatch {
+  /// Returned when the value cannot be turned into a [`Dispatch`].
+  type Error;
+
+  /// Turns this value into a [`Dispatch`].
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if the value has to be registered first and the registration fails.
+  fn try_into_dispatch(self) -> Result<Dispatch, Self::Error>;
 }
 
 /// `WeakDispatch` is a version of [`Dispatch`] that holds a non-owning reference
@@ -503,22 +541,32 @@ impl Dispatch {
     }
   }
 
-  /// Returns a `Dispatch` that forwards to the given [`Subscriber`].
+  /// Registers the given [`Subscriber`] and returns a `Dispatch` that forwards to it.
+  ///
+  /// The subscriber's [`on_register_dispatch`] callback runs here, with the dispatch being
+  /// built.
+  ///
+  /// # Errors
+  ///
+  /// Returns the error from the subscriber's [`on_register_dispatch`] callback. The subscriber
+  /// is then dropped and is not registered: it receives no callsites, spans or events, and a
+  /// later call with a working subscriber is not affected.
   ///
   /// [`Subscriber`]: super::subscriber::Subscriber
+  /// [`on_register_dispatch`]: super::subscriber::Subscriber::on_register_dispatch
   #[allow(
     clippy::single_call_fn,
     reason = "public Dispatch constructor is the documented subscriber erasure entrypoint"
   )]
-  pub fn new<S>(subscriber: S) -> Self
+  pub fn new<S>(subscriber: S) -> Result<Self, SubscriberError>
   where
     S: Subscriber + Send + Sync + 'static,
   {
     let me = Self {
       subscriber: Kind::Scoped(Arc::new(subscriber)),
     };
-    callsite::register_dispatch(&me);
-    me
+    callsite::register_dispatch(&me)?;
+    Ok(me)
   }
 
   #[cfg(feature = "std")]
@@ -820,13 +868,24 @@ impl fmt::Debug for Dispatch {
   }
 }
 
-impl<S> From<S> for Dispatch
+impl<S> TryIntoDispatch for S
 where
   S: Subscriber + Send + Sync + 'static,
 {
+  type Error = SubscriberError;
+
   #[inline]
-  fn from(subscriber: S) -> Self {
-    Self::new(subscriber)
+  fn try_into_dispatch(self) -> Result<Dispatch, SubscriberError> {
+    Dispatch::new(self)
+  }
+}
+
+impl TryIntoDispatch for Dispatch {
+  type Error = Infallible;
+
+  #[inline]
+  fn try_into_dispatch(self) -> Result<Self, Infallible> {
+    Ok(self)
   }
 }
 
@@ -842,7 +901,7 @@ impl WeakDispatch {
   /// ```
   /// # use tracing_core::subscriber::NoSubscriber;
   /// # use tracing_core::dispatcher::Dispatch;
-  /// let strong = Dispatch::new(NoSubscriber::default());
+  /// let strong = Dispatch::new(NoSubscriber::default())?;
   /// let weak = strong.downgrade();
   ///
   /// // The strong here keeps it alive, so we can still access the object.
@@ -893,7 +952,7 @@ impl Registrar {
   }
 }
 
-// ===== impl State =====
+// ===== impl Kind =====
 
 impl Kind<Arc<dyn Subscriber + Send + Sync>> {
   /// Downgrades the reference-counted subscriber without affecting globals.
@@ -989,7 +1048,10 @@ mod test {
     CountComparison(#[from] strict_test_support::ComparisonFailure<usize, usize>),
     /// Retains the native subscriber failure.
     #[error(transparent)]
-    Subscriber(#[from] strict_test_support::ResultFailure<subscriber::SubscriberError>),
+    Subscriber(#[from] strict_test_support::ResultFailure<SubscriberError>),
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
   }
 
   use strict_test_support::ensure;
@@ -1012,7 +1074,7 @@ mod test {
 
   #[test]
   fn dispatch_is() -> Result<(), TestError> {
-    let dispatcher = Dispatch::new(NoSubscriber::default());
+    let dispatcher = Dispatch::new(NoSubscriber::default())?;
     ensure(dispatcher.is::<NoSubscriber>(), "dispatcher type is NoSubscriber")
       .map(drop)
       .map_err(TestError::from)
@@ -1020,7 +1082,7 @@ mod test {
 
   #[test]
   fn dispatch_downcasts() -> Result<(), TestError> {
-    let dispatcher = Dispatch::new(NoSubscriber::default());
+    let dispatcher = Dispatch::new(NoSubscriber::default())?;
     ensure(
       dispatcher.downcast_ref::<NoSubscriber>().is_some(),
       "dispatcher downcasts to NoSubscriber",
@@ -1100,7 +1162,7 @@ mod test {
       }
     }
 
-    with_default(&Dispatch::new(TestSubscriber), || {
+    with_default(&Dispatch::new(TestSubscriber)?, || {
       Event::dispatch(&TEST_META, &TEST_META.fields().value_set(&[]));
     });
     ensure_eq(EVENTS.load(Ordering::Relaxed), 1_usize, "event method is called once")
@@ -1153,7 +1215,7 @@ mod test {
       }
     }
 
-    with_default(&Dispatch::new(TestSubscriber), mk_span);
+    with_default(&Dispatch::new(TestSubscriber)?, mk_span);
     ensure_eq(NEW_SPANS.load(Ordering::Relaxed), 1_usize, "new_span method is called once")
       .map(drop)
       .map_err(TestError::from)
@@ -1169,7 +1231,7 @@ mod test {
 
   #[test]
   fn weak_dispatch_upgrade_succeeds_while_strong_exists() -> Result<(), TestError> {
-    let strong = Dispatch::new(NoSubscriber::default());
+    let strong = Dispatch::new(NoSubscriber::default())?;
     let weak = strong.downgrade();
 
     ensure(
@@ -1183,7 +1245,7 @@ mod test {
   #[test]
   fn weak_dispatch_upgrade_fails_after_strong_is_dropped() -> Result<(), TestError> {
     let weak = {
-      let strong = Dispatch::new(NoSubscriber::default());
+      let strong = Dispatch::new(NoSubscriber::default())?;
       strong.downgrade()
     };
 
@@ -1292,7 +1354,7 @@ mod test {
     let calls = Arc::new(DispatchCallCounts::default());
     let dispatch = Dispatch::new(CountingSubscriber {
       calls: Arc::clone(&calls)
-    });
+    })?;
     let id = span::Id::from_non_zero_u64(NonZeroU64::MIN);
     let values = TEST_META.fields().value_set(&[]);
     let attrs = span::Attributes::new(&TEST_META, &values);
@@ -1336,7 +1398,7 @@ mod test {
     let calls = Arc::new(DispatchCallCounts::default());
     let dispatch = Dispatch::new(CountingSubscriber {
       calls: Arc::clone(&calls)
-    });
+    })?;
     let id = span::Id::from_non_zero_u64(NonZeroU64::MIN);
     let values = TEST_META.fields().value_set(&[]);
     let record = span::Record::new(&values);
@@ -1386,7 +1448,7 @@ mod test {
     let calls = Arc::new(DispatchCallCounts::default());
     let dispatch = Dispatch::new(CountingSubscriber {
       calls: Arc::clone(&calls)
-    });
+    })?;
     let disabled_values = DISABLED_META.fields().value_set(&[]);
     let disabled_event = Event::new(&DISABLED_META, &disabled_values);
 
@@ -1438,7 +1500,7 @@ mod test {
         Ok(())
       }
     }
-    let guard = set_default(&Dispatch::new(TestSubscriber));
+    let guard = set_default(&Dispatch::new(TestSubscriber)?);
     let scoped_dispatcher = Dispatch::default();
     ensure(
       scoped_dispatcher.is::<TestSubscriber>(),

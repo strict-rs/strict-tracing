@@ -6,6 +6,16 @@ use strict_test_support::ensure_ok;
 use tracing::subscriber::with_default;
 use tracing_attributes::instrument;
 use tracing_core::subscriber::SubscriberError;
+/// Native failures from these behavioral checks.
+#[derive(Debug, thiserror::Error)]
+enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
+  /// The mock expectations were not met.
+  #[error(transparent)]
+  Finished(#[from] ResultFailure<SubscriberError>),
+}
 use tracing_mock::*;
 
 /// Pair destructured by instrumentation tests.
@@ -15,7 +25,7 @@ type Pair = (usize, usize);
 type NestedPair = (Pair, Pair);
 
 #[test]
-fn destructure_tuples() -> Result<(), ResultFailure<SubscriberError>> {
+fn destructure_tuples() -> Result<(), TestError> {
   #[instrument]
   fn my_fn((arg1, arg2): (usize, usize)) {}
 
@@ -38,14 +48,14 @@ fn destructure_tuples() -> Result<(), ResultFailure<SubscriberError>> {
 
   with_default(subscriber, || {
     my_fn((1, 2));
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
 
 #[test]
-fn destructure_nested_tuples() -> Result<(), ResultFailure<SubscriberError>> {
+fn destructure_nested_tuples() -> Result<(), TestError> {
   #[instrument]
   fn my_fn(((arg1, arg2), (arg3, arg4)): NestedPair) {}
 
@@ -70,14 +80,14 @@ fn destructure_nested_tuples() -> Result<(), ResultFailure<SubscriberError>> {
 
   with_default(subscriber, || {
     my_fn(((1, 2), (3, 4)));
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
 
 #[test]
-fn destructure_refs() -> Result<(), ResultFailure<SubscriberError>> {
+fn destructure_refs() -> Result<(), TestError> {
   #[instrument]
   fn my_fn(&arg1: &[usize; 3]) {}
 
@@ -97,14 +107,14 @@ fn destructure_refs() -> Result<(), ResultFailure<SubscriberError>> {
 
   with_default(subscriber, || {
     my_fn(&[1, 2, 3]);
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
 
 #[test]
-fn destructure_tuple_structs() -> Result<(), ResultFailure<SubscriberError>> {
+fn destructure_tuple_structs() -> Result<(), TestError> {
   struct Foo(usize, usize);
 
   #[instrument]
@@ -129,14 +139,14 @@ fn destructure_tuple_structs() -> Result<(), ResultFailure<SubscriberError>> {
 
   with_default(subscriber, || {
     my_fn(Foo(1, 2));
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
 
 #[test]
-fn destructure_structs() -> Result<(), ResultFailure<SubscriberError>> {
+fn destructure_structs() -> Result<(), TestError> {
   struct Foo {
     bar: usize,
     baz: usize,
@@ -174,14 +184,14 @@ fn destructure_structs() -> Result<(), ResultFailure<SubscriberError>> {
     my_fn(Foo {
       bar: 1, baz: 2
     });
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
 
 #[test]
-fn destructure_everything() -> Result<(), ResultFailure<SubscriberError>> {
+fn destructure_everything() -> Result<(), TestError> {
   struct Foo {
     bar: Bar,
     baz: (usize, usize),
@@ -230,7 +240,7 @@ fn destructure_everything() -> Result<(), ResultFailure<SubscriberError>> {
     let observed_qux = format!("{:p}", &foo.qux); // to eliminate unused field warning
     drop(observed_qux);
     my_fn(&foo);
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())

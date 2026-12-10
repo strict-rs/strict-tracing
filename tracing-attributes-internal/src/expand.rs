@@ -3,6 +3,9 @@
 //! [`gen_function`] and `gen_block` emit the span-creating wrapper for a function body;
 //! [`AsyncInfo`] detects async-trait-style expansions so the inner future is instrumented
 //! rather than the allocating wrapper.
+//!
+//! Generated code names `Option`, `Ok`, and `Err` through `::tracing::__macro_support`.
+//! The function's module can define its own `Ok`, and `core` can name another crate.
 
 use std::iter;
 
@@ -106,11 +109,11 @@ pub fn gen_function<B: ToTokens>(
   // Match on `None` rather than constructing the value with a divergent
   // expression so downstream crates can deny `unreachable_code`.
   let fake_return_edge = quote_spanned! {return_span=>
-      match ::core::option::Option::<#return_type>::None {
-          ::core::option::Option::Some(__tracing_attr_fake_return) => {
+      match ::tracing::__macro_support::Option::<#return_type>::None {
+          ::tracing::__macro_support::Option::Some(__tracing_attr_fake_return) => {
               return __tracing_attr_fake_return;
           }
-          ::core::option::Option::None => {}
+          ::tracing::__macro_support::Option::None => {}
       }
   };
   let wrapped_block = quote! {
@@ -389,13 +392,13 @@ fn gen_async_block<B: ToTokens>(
         async move {
             let __match_scrutinee = async move #block.await;
             match  __match_scrutinee {
-                Ok(__tracing_attr_return) => {
+                ::tracing::__macro_support::Ok(__tracing_attr_return) => {
                     #ret_tokens;
-                    Ok(__tracing_attr_return)
+                    ::tracing::__macro_support::Ok(__tracing_attr_return)
                 },
-                Err(__tracing_attr_error) => {
+                ::tracing::__macro_support::Err(__tracing_attr_error) => {
                     #err_tokens;
-                    Err(__tracing_attr_error)
+                    ::tracing::__macro_support::Err(__tracing_attr_error)
                 }
             }
         }
@@ -403,10 +406,10 @@ fn gen_async_block<B: ToTokens>(
     (Some(err_tokens), None) => quote_spanned!(block.span()=>
         async move {
             match async move #block.await {
-                Ok(__tracing_attr_return) => Ok(__tracing_attr_return),
-                Err(__tracing_attr_error) => {
+                ::tracing::__macro_support::Ok(__tracing_attr_return) => ::tracing::__macro_support::Ok(__tracing_attr_return),
+                ::tracing::__macro_support::Err(__tracing_attr_error) => {
                     #err_tokens;
-                    Err(__tracing_attr_error)
+                    ::tracing::__macro_support::Err(__tracing_attr_error)
                 }
             }
         }
@@ -476,23 +479,23 @@ fn gen_sync_block<B: ToTokens>(
     (Some(err_tokens), Some(ret_tokens)) => quote_spanned! {block.span()=>
         #enter_span_tokens
         match (move || #block)() {
-            Ok(__tracing_attr_return) => {
+            ::tracing::__macro_support::Ok(__tracing_attr_return) => {
                 #ret_tokens;
-                Ok(__tracing_attr_return)
+                ::tracing::__macro_support::Ok(__tracing_attr_return)
             },
-            Err(__tracing_attr_error) => {
+            ::tracing::__macro_support::Err(__tracing_attr_error) => {
                 #err_tokens;
-                Err(__tracing_attr_error)
+                ::tracing::__macro_support::Err(__tracing_attr_error)
             }
         }
     },
     (Some(err_tokens), None) => quote_spanned!(block.span()=>
         #enter_span_tokens
         match (move || #block)() {
-            Ok(__tracing_attr_return) => Ok(__tracing_attr_return),
-            Err(__tracing_attr_error) => {
+            ::tracing::__macro_support::Ok(__tracing_attr_return) => ::tracing::__macro_support::Ok(__tracing_attr_return),
+            ::tracing::__macro_support::Err(__tracing_attr_error) => {
                 #err_tokens;
-                Err(__tracing_attr_error)
+                ::tracing::__macro_support::Err(__tracing_attr_error)
             }
         }
     ),

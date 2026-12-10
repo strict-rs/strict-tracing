@@ -2,6 +2,16 @@ use strict_test_support::ResultFailure;
 use strict_test_support::ensure_ok;
 use tracing::subscriber::set_default;
 use tracing_core::subscriber::SubscriberError;
+/// Native failures from these behavioral checks.
+#[derive(Debug, thiserror::Error)]
+enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
+  /// The mock expectations were not met.
+  #[error(transparent)]
+  Finished(#[from] ResultFailure<SubscriberError>),
+}
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::layer::Identity;
@@ -11,7 +21,7 @@ use super::*;
 
 #[test]
 #[cfg_attr(not(feature = "tracing-log"), ignore = "requires the tracing-log feature")]
-fn log_events() {
+fn log_events() -> Result<(), TestError> {
   // Reproduces https://github.com/tokio-rs/tracing/issues/1563
   mod inner {
     pub(super) const MODULE_PATH: &str = module_path!();
@@ -33,13 +43,14 @@ fn log_events() {
   let layer = Identity::new().with_filter(filter_fn(move |_meta| true));
 
   let subscriber = tracing_subscriber::registry().with(filter).with(layer);
-  let _guard = set_default(subscriber);
+  let _guard = set_default(subscriber)?;
 
   inner::logs();
+  Ok(())
 }
 
 #[test]
-fn inner_layer_short_circuits() -> Result<(), ResultFailure<SubscriberError>> {
+fn inner_layer_short_circuits() -> Result<(), TestError> {
   // This test ensures that when a global filter short-circuits `Interest`
   // evaluation, we aren't left with a "dirty" per-layer filter state.
 
@@ -56,7 +67,7 @@ fn inner_layer_short_circuits() -> Result<(), ResultFailure<SubscriberError>> {
     // `register_callsite` calls that would trigger the bug never happens...
     .with(filter_fn(|meta| meta.level() <= &Level::INFO))
     .with(layer.with_filter(filter));
-  let _guard = set_default(subscriber);
+  let _guard = set_default(subscriber)?;
 
   tracing::debug!("skip me please!");
   tracing::info!(target: "magic_target", "hello world");

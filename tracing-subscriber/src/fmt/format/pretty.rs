@@ -302,7 +302,7 @@ impl<T> Format<Pretty, T> {
         N: for<'writer> FormatFields<'writer> + 'static,
     {
         let extensions = span_ref.extensions();
-        let Some(fields) = extensions.get::<FormattedFields<N>>() else {
+        let Some(fields) = FormattedFields::<N>::shown(&extensions) else {
             return Err(fmt::Error);
         };
         if !fields.is_empty() {

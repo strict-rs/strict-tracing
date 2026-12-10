@@ -11,7 +11,7 @@
 //! # Examples
 //!
 //! ```
-//! # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing_mock::expect;
 //! use tracing_mock::subscriber;
 //!
@@ -22,7 +22,7 @@
 //! tracing::subscriber::with_default(subscriber, || {
 //!   let span = tracing::info_span!("interesting_span");
 //!   let _guard = span.enter();
-//! });
+//! })?;
 //!
 //! strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
 //! # Ok(())
@@ -34,7 +34,7 @@
 //! `expect::span().named(name)`.
 //!
 //! ```
-//! # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing_mock::subscriber;
 //!
 //! let (subscriber, handle) = subscriber::mock().enter("interesting_span").run_with_handle();
@@ -42,7 +42,7 @@
 //! tracing::subscriber::with_default(subscriber, || {
 //!   let span = tracing::info_span!("interesting_span");
 //!   let _guard = span.enter();
-//! });
+//! })?;
 //!
 //! strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
 //! # Ok(())
@@ -52,7 +52,7 @@
 //! The following example asserts the name, level, parent, and fields of the span:
 //!
 //! ```
-//! # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing_mock::{expect, subscriber};
 //!
 //! let span = expect::span()
@@ -79,7 +79,7 @@
 //!         field.name = "field_value",
 //!     );
 //!     let _guard = span.enter();
-//! });
+//! })?;
 //!
 //! strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
 //! # Ok(())
@@ -90,7 +90,7 @@
 //! the following test will fail due to a mismatch in the spans' names:
 //!
 //! ```
-//! # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing_mock::expect;
 //! use tracing_mock::subscriber;
 //!
@@ -101,7 +101,7 @@
 //! tracing::subscriber::with_default(subscriber, || {
 //!   let span = tracing::info_span!("another_span");
 //!   let _guard = span.enter();
-//! });
+//! })?;
 //!
 //! strict_test_support::ensure(
 //!   handle.finished().is_err(),
@@ -126,11 +126,11 @@ use tracing_core::span::Id;
 
 use crate::ancestry::ActualAncestry;
 use crate::ancestry::ExpectedAncestry;
-use crate::failure::ExpectationError;
-use crate::failure::ExpectationResult;
+use crate::expect::ExpectationError;
+use crate::expect::ExpectationResult;
+use crate::expect::ExpectedMetadata;
+use crate::expect::display_level;
 use crate::field::ExpectedFields;
-use crate::metadata::ExpectedMetadata;
-use crate::metadata::display_level;
 
 /// A mock span.
 ///
@@ -255,7 +255,7 @@ impl ExpectedSpan {
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -266,7 +266,7 @@ impl ExpectedSpan {
   /// tracing::subscriber::with_default(subscriber, || {
   ///   let span = tracing::info_span!("span name");
   ///   let _guard = span.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -278,7 +278,7 @@ impl ExpectedSpan {
   /// to the [`MockSubscriber`] functions directly.
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::subscriber;
   ///
   /// let (subscriber, handle) = subscriber::mock().enter("span name").run_with_handle();
@@ -286,7 +286,7 @@ impl ExpectedSpan {
   /// tracing::subscriber::with_default(subscriber, || {
   ///   let span = tracing::info_span!("span name");
   ///   let _guard = span.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -296,7 +296,7 @@ impl ExpectedSpan {
   /// When the span name is different, the expectation will fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -307,7 +307,7 @@ impl ExpectedSpan {
   /// tracing::subscriber::with_default(subscriber, || {
   ///   let span = tracing::info_span!("a different span name");
   ///   let _guard = span.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -354,7 +354,7 @@ impl ExpectedSpan {
   /// second:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   /// let id1 = expect::id();
@@ -379,7 +379,7 @@ impl ExpectedSpan {
   ///
   ///   let _guard2 = span2.enter();
   ///   let _guard1 = span1.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -391,7 +391,7 @@ impl ExpectedSpan {
   /// example can be used.
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   /// let id1 = expect::id();
@@ -414,7 +414,7 @@ impl ExpectedSpan {
   ///
   ///   let _guard2 = span2.enter();
   ///   let _guard1 = span1.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -425,7 +425,7 @@ impl ExpectedSpan {
   /// fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   /// let id1 = expect::id();
@@ -450,7 +450,7 @@ impl ExpectedSpan {
   ///
   ///   let _guard1 = span1.enter();
   ///   let _guard2 = span2.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -480,7 +480,7 @@ impl ExpectedSpan {
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -491,7 +491,7 @@ impl ExpectedSpan {
   /// tracing::subscriber::with_default(subscriber, || {
   ///   let span = tracing::info_span!("span");
   ///   let _guard = span.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -502,7 +502,7 @@ impl ExpectedSpan {
   /// recorded at any other level:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -513,7 +513,7 @@ impl ExpectedSpan {
   /// tracing::subscriber::with_default(subscriber, || {
   ///   let span = tracing::warn_span!("a serious span");
   ///   let _guard = span.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -541,7 +541,7 @@ impl ExpectedSpan {
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::{expect, subscriber};
   ///
   /// let span = expect::span()
@@ -554,7 +554,7 @@ impl ExpectedSpan {
   /// tracing::subscriber::with_default(subscriber, || {
   ///     let span = tracing::info_span!(target: "some_target", "span");
   ///     let _guard = span.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -564,7 +564,7 @@ impl ExpectedSpan {
   /// The test will fail if the target is different:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::{expect, subscriber};
   ///
   /// let span = expect::span()
@@ -577,7 +577,7 @@ impl ExpectedSpan {
   /// tracing::subscriber::with_default(subscriber, || {
   ///     let span = tracing::info_span!(target: "a_different_target", "span");
   ///     let _guard = span.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(handle.finished().is_err(), "mock expectation mismatch returns an error")?;
   /// # Ok(())
@@ -621,7 +621,7 @@ impl ExpectedSpan {
   /// An explicit or contextual parent can be matched on an `ExpectedSpan`.
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::{expect, subscriber};
   ///
   /// let parent = expect::span()
@@ -639,7 +639,7 @@ impl ExpectedSpan {
   /// tracing::subscriber::with_default(subscriber, || {
   ///     let parent = tracing::info_span!(target: "custom-target", "parent_span");
   ///     tracing::info_span!(parent: parent.id(), "span");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -652,7 +652,7 @@ impl ExpectedSpan {
   /// [`ExpectedId`] can be passed to match a span with that Id.
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::{expect, subscriber};
   ///
   /// let span = expect::span()
@@ -666,7 +666,7 @@ impl ExpectedSpan {
   /// tracing::subscriber::with_default(subscriber, || {
   ///     let parent = tracing::info_span!("parent_span");
   ///     tracing::info_span!(parent: parent.id(), "span");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -676,7 +676,7 @@ impl ExpectedSpan {
   /// In the following example, the expected span is an explicit root:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::{expect, subscriber};
   ///
   /// let span = expect::span()
@@ -688,7 +688,7 @@ impl ExpectedSpan {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///     tracing::info_span!(parent: None, "span");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -700,7 +700,7 @@ impl ExpectedSpan {
   /// `parent_span`:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -717,7 +717,7 @@ impl ExpectedSpan {
   ///   let parent = tracing::info_span!("parent_span");
   ///   let _guard = parent.enter();
   ///   tracing::info_span!("span");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -731,7 +731,7 @@ impl ExpectedSpan {
   /// a contextually-determined root:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -741,7 +741,7 @@ impl ExpectedSpan {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info_span!("span");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -753,7 +753,7 @@ impl ExpectedSpan {
   /// `parent_span`:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -770,7 +770,7 @@ impl ExpectedSpan {
   ///   let parent = tracing::info_span!("parent_span");
   ///   let _guard = parent.enter();
   ///   tracing::info_span!("span");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -814,7 +814,7 @@ impl ExpectedSpan {
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -824,7 +824,7 @@ impl ExpectedSpan {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info_span!("span", field.name = "field_value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -834,7 +834,7 @@ impl ExpectedSpan {
   /// A different field value will cause the expectation to fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -844,7 +844,7 @@ impl ExpectedSpan {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info_span!("span", field.name = "different_field_value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -1144,6 +1144,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -1209,7 +1212,7 @@ mod tests {
     with_default(subscriber, || {
       let span = tracing::info_span!(target: "matched_span_target", "matched_span");
       let _guard = span.enter();
-    });
+    })?;
 
     ensure_ok(handle.finished(), "span metadata and ID expectations match the lifecycle").map_err(TestError::from)
   }
@@ -1221,7 +1224,7 @@ mod tests {
 
     with_default(subscriber, || {
       let _span = tracing::info_span!(target: "actual_target", "matched_span");
-    });
+    })?;
 
     ensure(handle.finished().is_err(), "span target mismatch is reported")
       .map(drop)
@@ -1242,7 +1245,7 @@ mod tests {
       let parent_id = ensure_some(parent_span.id(), "parent span has an ID")?;
       let _child_span = tracing::info_span!(parent: parent_id, "child_span", child_field = "set");
       Ok::<(), TestError>(())
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "new span fields and explicit parent match").map_err(TestError::from)
   }

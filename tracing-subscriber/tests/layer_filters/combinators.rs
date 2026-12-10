@@ -30,7 +30,7 @@ fn and() -> Result<(), ResultFailure<SubscriberError>> {
   let filter = target_filter.and(level_filter);
 
   let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-  let _subscriber = tracing::subscriber::set_default(subscriber);
+  let _subscriber = tracing::subscriber::set_default(subscriber)?;
 
   // This event will *not* be enabled:
   tracing::info!("an event with an uninteresting target");

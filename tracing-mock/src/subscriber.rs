@@ -8,23 +8,23 @@
 //! # Examples
 //!
 //! ```
-//! # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing_mock::expect;
 //! use tracing_mock::field;
 //! use tracing_mock::subscriber;
 //!
 //! let (subscriber, handle) = subscriber::mock()
-//!     // Expect a single event with a specified message
-//!     .event(expect::event().with_fields(expect::msg("droids")))
-//!     .only()
-//!     .run_with_handle();
+//!   // Expect a single event with a specified message
+//!   .event(expect::event().with_fields(expect::msg("droids")))
+//!   .only()
+//!   .run_with_handle();
 //!
 //! // Use `with_default` to apply the `MockSubscriber` for the duration
 //! // of the closure - this is what we are testing.
 //! tracing::subscriber::with_default(subscriber, || {
 //!   // These *are* the droids we are looking for
 //!   tracing::info!("droids");
-//! });
+//! })?;
 //!
 //! // Use the handle to check the expectations. This line returns an error if
 //! // an expectation is not met.
@@ -37,25 +37,28 @@
 //! their respective fields:
 //!
 //! ```
-//! # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing_mock::expect;
 //! use tracing_mock::field;
 //! use tracing_mock::subscriber;
 //!
 //! let span = expect::span().named("my_span");
 //! let (subscriber, handle) = subscriber::mock()
-//!     // Enter a matching span
-//!     .enter(&span)
-//!     // Record an event with message "subscriber parting message"
-//!     .event(expect::event().with_fields(expect::msg("subscriber parting message")))
-//!     // Record a value for the field `parting` on a matching span
-//!     .record(&span, expect::field("parting").with_value(&"goodbye world!"))
-//!     // Exit a matching span
-//!     .exit(span)
-//!     // Expect no further messages to be recorded
-//!     .only()
-//!     // Return the subscriber and handle
-//!     .run_with_handle();
+//!   // Enter a matching span
+//!   .enter(&span)
+//!   // Record an event with message "subscriber parting message"
+//!   .event(expect::event().with_fields(expect::msg("subscriber parting message")))
+//!   // Record a value for the field `parting` on a matching span
+//!   .record(
+//!     &span,
+//!     expect::field("parting").with_value(&"goodbye world!"),
+//!   )
+//!   // Exit a matching span
+//!   .exit(span)
+//!   // Expect no further messages to be recorded
+//!   .only()
+//!   // Return the subscriber and handle
+//!   .run_with_handle();
 //!
 //! // Use `with_default` to apply the `MockSubscriber` for the duration
 //! // of the closure - this is what we are testing.
@@ -71,7 +74,7 @@
 //!   let parting = "goodbye world!";
 //!
 //!   span.record("parting", &parting);
-//! });
+//! })?;
 //!
 //! // Use the handle to check the expectations. This line returns an error if
 //! // an expectation is not met.
@@ -84,7 +87,7 @@
 //! span before recording an event, the test will fail:
 //!
 //! ```
-//! # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing_mock::expect;
 //! use tracing_mock::field;
 //! use tracing_mock::subscriber;
@@ -116,7 +119,7 @@
 //!   let parting = "goodbye world!";
 //!
 //!   span.record("parting", &parting);
-//! });
+//! })?;
 //!
 //! // Use the handle to check the expectations. This line returns an error if
 //! // an expectation is not met.
@@ -179,9 +182,8 @@ use tracing_core::subscriber::SubscriberResult;
 use crate::ancestry::get_ancestry;
 use crate::event::ExpectedEvent;
 use crate::expect::Expect;
-use crate::failure::ExpectationError;
-use crate::failure::ExpectationResult;
-use crate::failure::SharedFailures;
+use crate::expect::ExpectationError;
+use crate::expect::ExpectationResult;
 use crate::field::ExpectedFields;
 use crate::span::ActualSpan;
 use crate::span::ExpectedSpan;
@@ -189,6 +191,39 @@ use crate::span::NewSpan;
 
 /// Default metadata filter installed by [`mock`].
 type DefaultFilter = fn(&Metadata<'_>) -> bool;
+
+/// Shared first-failure state for a running mock and its handle.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SharedFailures {
+  /// The first expectation error observed by the running mock.
+  first: Arc<Mutex<Option<ExpectationError>>>,
+}
+
+impl SharedFailures {
+  /// Records an error if no earlier failure was observed.
+  pub(super) fn record(&self, error: ExpectationError) {
+    let mut first = self.first.lock();
+    if first.is_none() {
+      *first = Some(error);
+    }
+  }
+
+  /// Records an error result and returns successful values.
+  pub(super) fn record_result<T>(&self, result: ExpectationResult<T>) -> Option<T> {
+    match result {
+      Ok(checked) => Some(checked),
+      Err(error) => {
+        self.record(error);
+        None
+      }
+    }
+  }
+
+  /// Returns the first recorded failure, if any.
+  pub(super) fn first(&self) -> Option<ExpectationError> {
+    self.first.lock().clone()
+  }
+}
 
 /// Runtime state tracked for a span observed by the mock subscriber.
 pub(crate) struct SpanState {
@@ -275,25 +310,28 @@ pub struct MockHandle {
 ///
 ///
 /// ```
-/// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// use tracing_mock::expect;
 /// use tracing_mock::field;
 /// use tracing_mock::subscriber;
 ///
 /// let span = expect::span().named("my_span");
 /// let (subscriber, handle) = subscriber::mock()
-///     // Enter a matching span
-///     .enter(&span)
-///     // Record an event with message "subscriber parting message"
-///     .event(expect::event().with_fields(expect::msg("subscriber parting message")))
-///     // Record a value for the field `parting` on a matching span
-///     .record(&span, expect::field("parting").with_value(&"goodbye world!"))
-///     // Exit a matching span
-///     .exit(span)
-///     // Expect no further messages to be recorded
-///     .only()
-///     // Return the subscriber and handle
-///     .run_with_handle();
+///   // Enter a matching span
+///   .enter(&span)
+///   // Record an event with message "subscriber parting message"
+///   .event(expect::event().with_fields(expect::msg("subscriber parting message")))
+///   // Record a value for the field `parting` on a matching span
+///   .record(
+///     &span,
+///     expect::field("parting").with_value(&"goodbye world!"),
+///   )
+///   // Exit a matching span
+///   .exit(span)
+///   // Expect no further messages to be recorded
+///   .only()
+///   // Return the subscriber and handle
+///   .run_with_handle();
 ///
 /// // Use `with_default` to apply the `MockSubscriber` for the duration
 /// // of the closure - this is what we are testing.
@@ -309,7 +347,7 @@ pub struct MockHandle {
 ///   let parting = "goodbye world!";
 ///
 ///   span.record("parting", &parting);
-/// });
+/// })?;
 ///
 /// // Use the handle to check the expectations. This line returns an error if
 /// // an expectation is not met.
@@ -362,7 +400,7 @@ where
   /// event, the test will fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -376,11 +414,11 @@ where
   ///   .event(expect::event())
   ///   .run_with_handle();
   ///
-  /// let _guard = tracing::subscriber::set_default(subscriber_2);
+  /// let _guard = tracing::subscriber::set_default(subscriber_2)?;
   ///
   /// tracing::subscriber::with_default(subscriber_1, || {
   ///   tracing::info!("a");
-  /// });
+  /// })?;
   ///
   /// let handle_1_result = handle_1.finished();
   /// let handle_2_result = handle_2.finished();
@@ -426,7 +464,7 @@ where
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -434,7 +472,7 @@ where
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!("a");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -444,7 +482,7 @@ where
   /// A span is entered before the event, causing the test to fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -454,7 +492,7 @@ where
   ///   let span = tracing::info_span!("span");
   ///   let _guard = span.enter();
   ///   tracing::info!("a");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -488,7 +526,7 @@ where
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -500,7 +538,7 @@ where
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   _ = tracing::info_span!("the span we're testing", testing = "yes");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -511,7 +549,7 @@ where
   /// test to fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -524,7 +562,7 @@ where
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!("an event");
   ///   _ = tracing::info_span!("the span we're testing", testing = "yes");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -556,7 +594,7 @@ where
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -566,7 +604,7 @@ where
   /// tracing::subscriber::with_default(subscriber, || {
   ///   let span = tracing::info_span!("the span we're testing");
   ///   let _entered = span.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -577,7 +615,7 @@ where
   /// test to fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -588,7 +626,7 @@ where
   ///   tracing::info!("an event");
   ///   let span = tracing::info_span!("the span we're testing");
   ///   let _entered = span.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -623,7 +661,7 @@ where
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -633,7 +671,7 @@ where
   /// tracing::subscriber::with_default(subscriber, || {
   ///   let span = tracing::info_span!("the span we're testing");
   ///   let _entered = span.enter();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -644,7 +682,7 @@ where
   /// test to fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -655,7 +693,7 @@ where
   ///   let span = tracing::info_span!("the span we're testing");
   ///   let _entered = span.enter();
   ///   tracing::info!("an event");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -687,7 +725,7 @@ where
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -697,7 +735,7 @@ where
   /// tracing::subscriber::with_default(subscriber, || {
   ///   let span = tracing::info_span!("the span we're testing");
   ///   _ = span.clone();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -708,7 +746,7 @@ where
   /// test to fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -719,7 +757,7 @@ where
   ///   let span = tracing::info_span!("the span we're testing");
   ///   tracing::info!("an event");
   ///   _ = span.clone();
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -771,7 +809,7 @@ where
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -785,7 +823,7 @@ where
   ///   let consequence = tracing::info_span!("consequence");
   ///
   ///   consequence.follows_from(&cause);
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -797,7 +835,7 @@ where
   /// this test to fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -811,7 +849,7 @@ where
   ///   let consequence = tracing::info_span!("consequence");
   ///
   ///   consequence.follows_from(&cause);
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -849,7 +887,7 @@ where
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -865,7 +903,7 @@ where
   ///     parting = tracing::field::Empty
   ///   );
   ///   span.record("parting", "goodbye world!");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -876,7 +914,7 @@ where
   /// causing the test to fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -892,7 +930,7 @@ where
   ///     parting = tracing::field::Empty
   ///   );
   ///   span.record("parting", "goodbye universe!");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -925,7 +963,7 @@ where
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -933,7 +971,7 @@ where
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   // The subscriber's on_register_dispatch was called when it was set as default
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -942,7 +980,7 @@ where
   ///
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::{subscriber};
   ///
   /// struct WrapSubscriber<S: tracing::Subscriber> {
@@ -1002,7 +1040,7 @@ where
   ///
   /// tracing::subscriber::with_default(wrap_subscriber, || {
   ///     // The subscriber's on_register_dispatch is called when set as default
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(handle.finished().is_err(), "mock expectation mismatch returns an error")?;
   /// # Ok(())
@@ -1026,7 +1064,7 @@ where
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -1039,7 +1077,7 @@ where
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!("a");
   ///   tracing::warn!("b");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -1074,7 +1112,7 @@ where
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -1087,7 +1125,7 @@ where
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::debug!("a message we don't care about");
   ///   tracing::info!("a message we want to validate");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -1120,7 +1158,7 @@ where
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::Level;
   /// use tracing::level_filters::STATIC_MAX_LEVEL;
   /// use tracing_mock::expect;
@@ -1148,7 +1186,7 @@ where
   ///     expect_when_example = true,
   ///     "recorded only when TRACE is statically enabled"
   ///   );
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -1174,7 +1212,7 @@ where
   /// expect a single event, but receive three:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -1184,7 +1222,7 @@ where
   ///   tracing::info!("a");
   ///   tracing::info!("b");
   ///   tracing::info!("c");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -1194,7 +1232,7 @@ where
   /// After including `only`, the test will fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -1204,7 +1242,7 @@ where
   ///   tracing::info!("a");
   ///   tracing::info!("b");
   ///   tracing::info!("c");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -1232,14 +1270,14 @@ where
   /// codebase:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::subscriber;
   ///
   /// let spans_are_equal = tracing::subscriber::with_default(subscriber::mock().run(), || {
   ///   let foo1 = tracing::span!(tracing::Level::TRACE, "foo");
   ///   let foo2 = foo1.clone();
   ///   foo1 == foo2
-  /// });
+  /// })?;
   /// strict_test_support::ensure(spans_are_equal, "cloned spans compare equal")?;
   /// # Ok(())
   /// # }
@@ -1260,7 +1298,7 @@ where
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -1269,7 +1307,7 @@ where
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!("a");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -1709,7 +1747,7 @@ impl MockHandle {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!("a");
-  /// });
+  /// })?;
   ///
   /// handle.finished()?;
   /// # Ok::<_, tracing_core::SubscriberError>(())
@@ -1750,6 +1788,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -1775,7 +1816,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!("recorded");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "the expectation added by expect_when matches the event").map_err(TestError::from)
   }
@@ -1786,7 +1827,7 @@ mod tests {
       .expect_when(true, |builder| builder.event(expect::event()))
       .run_with_handle();
 
-    with_default(subscriber, || {});
+    with_default(subscriber, || {})?;
 
     ensure(
       handle.finished().is_err(),
@@ -1803,7 +1844,7 @@ mod tests {
       .only()
       .run_with_handle();
 
-    with_default(subscriber, || {});
+    with_default(subscriber, || {})?;
 
     ensure_ok(handle.finished(), "a disabled expect_when adds no expectations").map_err(TestError::from)
   }
@@ -1817,7 +1858,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!("beyond the script");
-    });
+    })?;
 
     ensure(
       handle.finished().is_err(),
@@ -1834,7 +1875,7 @@ mod tests {
     with_default(subscriber, || {
       tracing::info!("expected");
       tracing::info!("extra");
-    });
+    })?;
 
     ensure(handle.finished().is_err(), "only rejects extra subscriber notifications")
       .map(drop)
@@ -1852,7 +1893,7 @@ mod tests {
     with_default(subscriber, || {
       let span = tracing::info_span!("recorded_span", answer = Empty);
       let _recorded_span = span.record("answer", 7_i64);
-    });
+    })?;
 
     ensure(handle.finished().is_err(), "subscriber record mismatch is reported")
       .map(drop)

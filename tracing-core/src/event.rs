@@ -1,7 +1,10 @@
 //! Events represent single points in time during the execution of a program.
 use crate::Metadata;
 use crate::Parent;
+use crate::dispatcher::Dispatch;
+use crate::dispatcher::Operation;
 use crate::dispatcher::get_default;
+use crate::dispatcher::ok_or_report;
 use crate::field;
 use crate::span::Id;
 
@@ -38,9 +41,7 @@ impl<'a> Event<'a> {
   )]
   pub fn dispatch(metadata: &'static Metadata<'static>, fields: &'a field::ValueSet<'_>) {
     let event = Self::new(metadata, fields);
-    get_default(|current| {
-      let _ignored = current.event(&event);
-    });
+    get_default(|current| event.record_with(current));
   }
 
   /// Returns a new `Event` in the current span, with the specified metadata
@@ -80,9 +81,16 @@ impl<'a> Event<'a> {
   /// and observes it with the current subscriber and an explicit parent.
   pub fn child_of(parent: impl Into<Option<Id>>, metadata: &'static Metadata<'static>, fields: &'a field::ValueSet<'_>) {
     let event = Self::new_child_of(parent, metadata, fields);
-    get_default(|current| {
-      let _ignored = current.event(&event);
-    });
+    get_default(|current| event.record_with(current));
+  }
+
+  /// Records this event with `dispatch`, for callers that have no `Result` to return.
+  ///
+  /// An error from the subscriber goes to [`report_unreturned`].
+  ///
+  /// [`report_unreturned`]: crate::dispatcher::report_unreturned
+  fn record_with(&self, dispatch: &Dispatch) {
+    let _recorded = ok_or_report(Operation::Event, dispatch.event(self));
   }
 
   /// Visits all the fields on this `Event` with the specified [visitor].

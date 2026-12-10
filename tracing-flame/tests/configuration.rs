@@ -10,9 +10,14 @@ mod tests {
   use std::mem::ManuallyDrop;
   use std::string;
   use std::sync::mpsc;
+
+  use tracing::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -112,7 +117,7 @@ mod tests {
     let guard = layer.flush_on_drop();
     let subscriber = Registry::default().with(layer);
 
-    with_default(subscriber, run);
+    with_default(subscriber, run)?;
     ensure_ok(guard.flush(), "flame guard flushes recorded output")?;
     sink.lines()
   }
@@ -203,7 +208,7 @@ mod tests {
     let (layer, guard) = ensure_ok(FlameLayer::with_file(&path), "file-backed flame layer is created")?;
     let subscriber = Registry::default().with(layer);
 
-    with_default(subscriber, create_nested_spans);
+    with_default(subscriber, create_nested_spans)?;
     ensure_ok(guard.flush(), "file-backed flame guard flushes")?;
 
     let output = ensure_ok(fs::read_to_string(&path), "folded output file is readable")?;

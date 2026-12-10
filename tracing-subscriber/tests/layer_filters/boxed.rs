@@ -2,6 +2,16 @@ use strict_test_support::ResultFailure;
 use strict_test_support::ensure_ok;
 use tracing::subscriber::set_default;
 use tracing_core::subscriber::SubscriberError;
+/// Native failures from these behavioral checks.
+#[derive(Debug, thiserror::Error)]
+enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
+  /// The mock expectations were not met.
+  #[error(transparent)]
+  Finished(#[from] ResultFailure<SubscriberError>),
+}
 use tracing_mock::layer::MockLayer;
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter;
@@ -21,11 +31,11 @@ fn filter<S>() -> filter::DynFilterFn<S> {
 
 /// reproduces <https://github.com/tokio-rs/tracing/issues/1563#issuecomment-921363629>
 #[test]
-fn box_works() -> Result<(), ResultFailure<SubscriberError>> {
+fn box_works() -> Result<(), TestError> {
   let (mock_layer, handle) = layer();
   let filtered_layer = Box::new(mock_layer.with_filter(filter()));
 
-  let _guard = set_default(tracing_subscriber::registry().with(filtered_layer));
+  let _guard = set_default(tracing_subscriber::registry().with(filtered_layer))?;
 
   for i in 0..2 {
     tracing::info!(i);
@@ -37,11 +47,11 @@ fn box_works() -> Result<(), ResultFailure<SubscriberError>> {
 
 /// the same as `box_works` but with a type-erased `Box`.
 #[test]
-fn dyn_box_works() -> Result<(), ResultFailure<SubscriberError>> {
+fn dyn_box_works() -> Result<(), TestError> {
   let (mock_layer, handle) = layer();
   let filtered_layer: Box<dyn Layer<_> + Send + Sync + 'static> = Box::new(mock_layer.with_filter(filter()));
 
-  let _guard = set_default(tracing_subscriber::registry().with(filtered_layer));
+  let _guard = set_default(tracing_subscriber::registry().with(filtered_layer))?;
 
   for i in 0..2 {
     tracing::info!(i);

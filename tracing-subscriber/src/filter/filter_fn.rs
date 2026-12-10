@@ -91,7 +91,7 @@ pub struct DynFilterFn<
 ///
 /// ```
 /// use tracing_subscriber::{
-///     layer::{Layer, SubscriberExt},
+///     layer::{Observer, SubscriberExt},
 ///     filter,
 ///     util::SubscriberInitExt,
 /// };
@@ -144,7 +144,7 @@ where
 ///
 /// ```
 /// use tracing_subscriber::filter;
-/// use tracing_subscriber::layer::Layer;
+/// use tracing_subscriber::layer::Observer;
 /// use tracing_subscriber::layer::SubscriberExt;
 /// use tracing_subscriber::util::SubscriberInitExt;
 ///
@@ -215,7 +215,7 @@ where
   ///
   /// ```
   /// use tracing_subscriber::{
-  ///     layer::{Layer, SubscriberExt},
+  ///     layer::{Observer, SubscriberExt},
   ///     filter::FilterFn,
   ///     util::SubscriberInitExt,
   /// };
@@ -261,7 +261,7 @@ where
   /// use tracing_core::Level;
   /// use tracing_subscriber::filter::LevelFilter;
   /// use tracing_subscriber::filter::filter_fn;
-  /// use tracing_subscriber::layer::Layer;
+  /// use tracing_subscriber::layer::Observer;
   /// use tracing_subscriber::layer::SubscriberExt;
   /// use tracing_subscriber::util::SubscriberInitExt;
   ///
@@ -379,7 +379,7 @@ where
   ///
   /// ```
   /// use tracing_subscriber::filter::DynFilterFn;
-  /// use tracing_subscriber::layer::Layer;
+  /// use tracing_subscriber::layer::Observer;
   /// use tracing_subscriber::layer::SubscriberExt;
   /// use tracing_subscriber::util::SubscriberInitExt;
   ///
@@ -443,7 +443,7 @@ where
   /// use tracing_core::Level;
   /// use tracing_subscriber::filter::DynFilterFn;
   /// use tracing_subscriber::filter::LevelFilter;
-  /// use tracing_subscriber::layer::Layer;
+  /// use tracing_subscriber::layer::Observer;
   /// use tracing_subscriber::layer::SubscriberExt;
   /// use tracing_subscriber::util::SubscriberInitExt;
   ///
@@ -510,7 +510,7 @@ where
   /// ```
   /// use tracing_core::subscriber::Interest;
   /// use tracing_subscriber::filter::DynFilterFn;
-  /// use tracing_subscriber::layer::Layer;
+  /// use tracing_subscriber::layer::Observer;
   /// use tracing_subscriber::layer::SubscriberExt;
   /// use tracing_subscriber::util::SubscriberInitExt;
   ///

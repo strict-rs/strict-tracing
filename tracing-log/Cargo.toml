@@ -32,6 +32,8 @@ parking_lot = { workspace = true, optional = true }
 
 [dev-dependencies]
 thiserror = { workspace = true }
+# Enables the `test_util` subscriber fixtures for this crate's tests.
+tracing-core = { workspace = true, default-features = true, features = ["test-util"] }
 tracing = { workspace = true, default-features = true }
 tracing-subscriber = { workspace = true, default-features = true, features = ["env-filter"] }
 criterion = { workspace = true }

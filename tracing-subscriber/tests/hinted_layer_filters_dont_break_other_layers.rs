@@ -8,6 +8,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -43,7 +46,7 @@ mod tests {
       "hinted layer filters produce no combined max level hint",
     )
     .map(drop)?;
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     events();
 
@@ -68,7 +71,7 @@ mod tests {
       "layered hinted filters produce no combined max level hint",
     )
     .map(drop)?;
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     events();
 
@@ -97,7 +100,7 @@ mod tests {
       "out-of-order hinted filters produce no combined max level hint",
     )
     .map(drop)?;
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     events();
 
@@ -124,7 +127,7 @@ mod tests {
       "mixed hinted filters produce no combined max level hint",
     )
     .map(drop)?;
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     events();
 

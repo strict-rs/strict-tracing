@@ -8,6 +8,16 @@ use tracing::Metadata;
 use tracing::subscriber::set_default;
 use tracing_core::Field;
 use tracing_core::subscriber::SubscriberError;
+/// Native failures from these behavioral checks.
+#[derive(Debug, thiserror::Error)]
+enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
+  /// The mock expectations were not met.
+  #[error(transparent)]
+  Finished(#[from] ResultFailure<SubscriberError>),
+}
 use tracing_core::subscriber::SubscriberResult;
 use tracing_mock::expect;
 use tracing_mock::layer;
@@ -41,7 +51,7 @@ impl<S> Filter<S> for FilterEvent {
 }
 
 #[test]
-fn per_layer_event_field_filtering() -> Result<(), ResultFailure<SubscriberError>> {
+fn per_layer_event_field_filtering() -> Result<(), TestError> {
   let (expect, handle) = layer::mock()
     .event(expect::event().at_level(Level::TRACE))
     .event(expect::event().at_level(Level::INFO))
@@ -49,7 +59,7 @@ fn per_layer_event_field_filtering() -> Result<(), ResultFailure<SubscriberError
     .run_with_handle();
 
   let subscriber = tracing_subscriber::registry().with(expect.with_filter(FilterEvent));
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   tracing::trace!(enable = true, "hello trace");
   tracing::debug!("hello debug");

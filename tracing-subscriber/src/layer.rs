@@ -247,10 +247,10 @@
 //!     Ok(match self {
 //!       LogConfig::File(path) => {
 //!         let file = File::create(path)?;
-//!         Box::new(fmt.with_writer(file))
+//!         fmt.with_writer(file).boxed()
 //!       }
-//!       LogConfig::Stdout => Box::new(fmt.with_writer(io::stdout)),
-//!       LogConfig::Stderr => Box::new(fmt.with_writer(io::stderr)),
+//!       LogConfig::Stdout => fmt.with_writer(io::stdout).boxed(),
+//!       LogConfig::Stderr => fmt.with_writer(io::stderr).boxed(),
 //!     })
 //!   }
 //! }
@@ -261,8 +261,10 @@
 //! # Ok(()) }
 //! ```
 //!
-//! The [`Layer::boxed`] method is provided to make boxing a `Layer`
-//! more convenient, but [`Box::new`] may be used as well.
+//! The formatting layer in this example is an [`Observer`], so it is boxed with
+//! [`Observer::boxed`]. [`Box::new`] cannot turn an `Observer` into a
+//! `Box<dyn Layer<S> + Send + Sync>`. A type that implements `Layer` is boxed
+//! with [`Layer::boxed`] or with [`Box::new`].
 //!
 //! When the number of `Layer`s varies at runtime, note that a
 //! [`Vec<L> where L: Layer` also implements `Layer`][vec-impl]. This
@@ -380,6 +382,34 @@
 //! `Layer` are additionally passed a [`Context`] type, which exposes additional
 //! information provided by the wrapped subscriber (such as [the current span])
 //! to the layer.
+//!
+//! # Layers That Only Observe
+//!
+//! Most layers record what they are shown and never disable a span or event.
+//! The [`Observer`] trait is for those. It has the notification methods of
+//! [`Layer`] and none of its filtering methods, so the compiler guarantees that
+//! an `Observer` cannot switch a span or event off for the rest of the stack.
+//! The output layers of this workspace, such as [`fmt::Layer`], are observers.
+//!
+//! An observer is added like any layer, with [`SubscriberExt::with`] or
+//! [`Layer::and_then`], which wrap it in an [`ObserverLayer`]. An `Option`,
+//! `Vec` or `Box` of observers is accepted the same way. `Observer` has its own
+//! `and_then`, `with_subscriber`, `with_filter` and `boxed`, so code that
+//! combines layers reads the same for both traits. The [prelude] brings both
+//! traits into scope.
+//!
+//! The trait a type implements also decides what its failure stops:
+//!
+//! | The type implements | It is added with | When it fails |
+//! |---|---|---|
+//! | [`Layer`] | [`SubscriberExt::with`] | a failed filtering decision disables that span or event for the whole subscriber |
+//! | [`Filter`] | [`Layer::with_filter`] | only the layer it filters stops receiving spans and events |
+//! | [`Observer`] | [`SubscriberExt::with`] | only its own output stops |
+//!
+//! A notification is delivered to every layer in the stack, whether or not an
+//! earlier layer returned an error, and every error is returned.
+//!
+//! [`fmt::Layer`]: crate::fmt::Layer
 //!
 //! # Filtering with `Layer`s
 //!
@@ -713,8 +743,12 @@ feature! {
 mod context;
 /// Layer composition implementations.
 mod layered;
+/// Layers that only observe, and how they join a subscriber.
+mod observer;
+pub mod role;
 pub use self::context::*;
 pub use self::layered::*;
+pub use self::observer::*;
 
 // The `tests` module is `pub(crate)` because it contains test utilities used by
 // other modules.
@@ -791,7 +825,20 @@ where
   /// [`register_filter`]: crate::registry::LookupSpan::register_filter
   /// [per-layer filtering]: #per-layer-filtering
   /// [`FilterId`]: crate::filter::FilterId
-  fn on_layer(&mut self, _subscriber: &mut S) {}
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if the layer cannot be attached to this subscriber. A
+  /// [`Layered`] subscriber keeps the error and returns it from
+  /// [`Subscriber::on_register_dispatch`], so [`Dispatch::new`] returns it and it reaches
+  /// [`try_init`].
+  ///
+  /// [`Subscriber::on_register_dispatch`]: tracing_core::Subscriber::on_register_dispatch
+  /// [`Dispatch::new`]: tracing_core::Dispatch::new
+  /// [`try_init`]: crate::util::SubscriberInitExt::try_init
+  fn on_layer(&mut self, _subscriber: &mut S) -> SubscriberResult<()> {
+    Ok(())
+  }
 
   /// Registers a new callsite with this layer, returning whether or not
   /// the layer is interested in being notified about the callsite, similarly
@@ -1115,13 +1162,15 @@ where
   ///     .and_then(BazLayer::new())
   ///     .with_subscriber(MySubscriber::new());
   /// ```
-  fn and_then<L>(self, layer: L) -> Layered<L, Self, S>
+  ///
+  /// The given value may be a `Layer` or an [`Observer`]. See [`IntoLayer`].
+  fn and_then<L, Role>(self, layer: L) -> Layered<L::Layer, Self, S>
   where
-    L: Layer<S>,
+    L: IntoLayer<S, Role>,
     Self: Sized,
   {
     let inner_has_layer_filter = filter::layer_has_plf(&self);
-    Layered::new(layer, self, inner_has_layer_filter)
+    Layered::new(layer.into_layer(), self, inner_has_layer_filter)
   }
 
   /// Composes this `Layer` with the given [`Subscriber`], returning a
@@ -1166,14 +1215,17 @@ where
   ///     .with_subscriber(MySubscriber::new());
   /// ```
   ///
+  /// This calls [`Layer::on_layer`]. If that fails, the returned subscriber
+  /// keeps the error and returns it when it is registered as a dispatch.
+  ///
   /// [`Subscriber`]: tracing_core::Subscriber
   fn with_subscriber(mut self, mut inner: S) -> Layered<Self, S>
   where
     Self: Sized,
   {
     let inner_has_layer_filter = filter::subscriber_has_plf(&inner);
-    self.on_layer(&mut inner);
-    Layered::new(self, inner, inner_has_layer_filter)
+    let attached = self.on_layer(&mut inner);
+    Layered::new(self, inner, inner_has_layer_filter).with_attach_result(attached)
   }
 
   /// Combines `self` with a [`Filter`], returning a [`Filtered`] layer.
@@ -1648,12 +1700,21 @@ feature! {
 /// Extension trait adding a `with(Layer)` combinator to `Subscriber`s.
 pub trait SubscriberExt: Subscriber + sealed::Sealed {
   /// Wraps `self` with the provided `layer`.
-  fn with<L>(self, layer: L) -> Layered<L, Self>
+  ///
+  /// The value may be a [`Layer`] or an [`Observer`], or an `Option`, `Vec` or
+  /// `Box` of either. Which one it is follows from the trait the value
+  /// implements, so the call is written the same way for both. An observer is
+  /// wrapped in an [`ObserverLayer`], which appears in the returned type.
+  ///
+  /// A type that implements neither trait is refused with a message that says
+  /// so. A type that implements both is refused because the role cannot be
+  /// inferred; see [`Observer`] for why a type takes one role.
+  fn with<L, Role>(self, layer: L) -> Layered<L::Layer, Self>
   where
-    L: Layer<Self>,
+    L: IntoLayer<Self, Role>,
     Self: Sized,
   {
-    layer.with_subscriber(self)
+    layer.into_layer().with_subscriber(self)
   }
 }
 
@@ -1687,10 +1748,11 @@ where
   L: Layer<S>,
   S: Subscriber,
 {
-  fn on_layer(&mut self, subscriber: &mut S) {
+  fn on_layer(&mut self, subscriber: &mut S) -> SubscriberResult<()> {
     if let Some(layer) = self.as_mut() {
-      layer.on_layer(subscriber);
+      layer.on_layer(subscriber)?;
     }
+    Ok(())
   }
 
   #[inline]
@@ -1811,6 +1873,7 @@ where
 feature! {
     #![any(feature = "std", feature = "alloc")]
     use alloc::vec::Vec;
+    use tracing_core::subscriber::SubscriberError;
 
     /// Generates forwarding [`Layer`] implementations for pointer-like wrappers.
     macro_rules! layer_impl_body {
@@ -1821,8 +1884,8 @@ feature! {
             }
 
             #[inline]
-            fn on_layer(&mut self, subscriber: &mut S) {
-                self.deref_mut().on_layer(subscriber);
+            fn on_layer(&mut self, subscriber: &mut S) -> SubscriberResult<()> {
+                self.deref_mut().on_layer(subscriber)
             }
 
             #[inline]
@@ -1941,17 +2004,12 @@ feature! {
         L: Layer<S>,
         S: Subscriber,
     {
-        fn on_layer(&mut self, subscriber: &mut S) {
-            for layer in self {
-                layer.on_layer(subscriber);
-            }
+        fn on_layer(&mut self, subscriber: &mut S) -> SubscriberResult<()> {
+            SubscriberError::all(self.iter_mut().map(|layer| layer.on_layer(subscriber)))
         }
 
         fn on_register_dispatch(&self, subscriber: &Dispatch) -> SubscriberResult<()> {
-            for layer in self {
-                layer.on_register_dispatch(subscriber)?;
-            }
-            Ok(())
+            SubscriberError::all(self.iter().map(|layer| layer.on_register_dispatch(subscriber)))
         }
 
         fn register_callsite(
@@ -1997,10 +2055,7 @@ feature! {
             id: span::Id,
             ctx: Context<'_, S>,
         ) -> SubscriberResult<()> {
-            for layer in self {
-                layer.on_new_span(attrs, id, ctx.clone())?;
-            }
-            Ok(())
+            SubscriberError::all(self.iter().map(|layer| layer.on_new_span(attrs, id, ctx.clone())))
         }
 
         fn max_level_hint(&self) -> SubscriberResult<Option<LevelFilter>> {
@@ -2025,10 +2080,7 @@ feature! {
             values: &span::Record<'_>,
             ctx: Context<'_, S>,
         ) -> SubscriberResult<()> {
-            for layer in self {
-                layer.on_record(span, values, ctx.clone())?;
-            }
-            Ok(())
+            SubscriberError::all(self.iter().map(|layer| layer.on_record(span, values, ctx.clone())))
         }
 
         fn on_follows_from(
@@ -2037,38 +2089,27 @@ feature! {
             follows: span::Id,
             ctx: Context<'_, S>,
         ) -> SubscriberResult<()> {
-            for layer in self {
-                layer.on_follows_from(span, follows, ctx.clone())?;
-            }
-            Ok(())
+            SubscriberError::all(self.iter().map(|layer| layer.on_follows_from(span, follows, ctx.clone())))
         }
 
         fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) -> SubscriberResult<()> {
-            for layer in self {
-                layer.on_event(event, ctx.clone())?;
-            }
-            Ok(())
+            SubscriberError::all(self.iter().map(|layer| layer.on_event(event, ctx.clone())))
         }
 
         fn on_enter(&self, id: span::Id, ctx: Context<'_, S>) -> SubscriberResult<()> {
-            for layer in self {
-                layer.on_enter(id, ctx.clone())?;
-            }
-            Ok(())
+            SubscriberError::all(self.iter().map(|layer| layer.on_enter(id, ctx.clone())))
         }
 
         fn on_exit(&self, id: span::Id, ctx: Context<'_, S>) -> SubscriberResult<()> {
-            for layer in self {
-                layer.on_exit(id, ctx.clone())?;
-            }
-            Ok(())
+            SubscriberError::all(self.iter().map(|layer| layer.on_exit(id, ctx.clone())))
         }
 
         fn on_close(&self, id: span::Id, ctx: Context<'_, S>) -> SubscriberResult<()> {
-            for layer in self {
-                layer.on_close(id, ctx.clone())?;
-            }
-            Ok(())
+            SubscriberError::all(self.iter().map(|layer| layer.on_close(id, ctx.clone())))
+        }
+
+        fn on_id_change(&self, old: span::Id, new: span::Id, ctx: Context<'_, S>) -> SubscriberResult<()> {
+            SubscriberError::all(self.iter().map(|layer| layer.on_id_change(old, new, ctx.clone())))
         }
 
         #[doc(hidden)]

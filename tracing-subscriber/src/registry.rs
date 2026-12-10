@@ -461,7 +461,8 @@ where
   ///   // Prints: Entering span: ["child", "root"]
   ///   let _leaf = tracing::info_span!("leaf").entered();
   ///   // Prints: Entering span: ["leaf", "child", "root"]
-  /// });
+  /// })?;
+  /// # Ok::<(), tracing::subscriber::SubscriberError>(())
   /// ```
   ///
   /// If the opposite order (from the root to this span) is desired, calling [`Scope::root_to_leaf`]
@@ -499,7 +500,8 @@ where
   ///   // Prints: Entering span: ["root", "child"]
   ///   let _leaf = tracing::info_span!("leaf").entered();
   ///   // Prints: Entering span: ["root", "child", "leaf"]
-  /// });
+  /// })?;
+  /// # Ok::<(), tracing::subscriber::SubscriberError>(())
   /// ```
   pub fn scope(&self) -> Scope<'a, R> {
     Scope {

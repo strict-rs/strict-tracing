@@ -170,7 +170,9 @@ pub use pretty::*;
 ///         // by the same field formatter that's provided to the event
 ///         // formatter in the `FmtContext`.
 ///         let extensions = span.extensions();
-///         if let Some(fields) = extensions.get::<FormattedFields<N>>() {
+///         // `get` returns an error if an update to the stored fields was
+///         // interrupted, in which case they are not shown.
+///         if let Ok(Some(fields)) = extensions.get::<FormattedFields<N>>() {
 ///           // Skip formatting the fields if the span had no fields.
 ///           if !fields.is_empty() {
 ///             write!(writer, "{{{}}}", fields)?;
@@ -1233,7 +1235,7 @@ where
         seen = true;
 
         let ext = span.extensions();
-        match ext.get::<FormattedFields<N>>() {
+        match FormattedFields::<N>::shown(&ext) {
           Some(fields) if !fields.is_empty() => write!(writer, "{}{}{}", bold.paint("{"), fields, bold.paint("}")),
           Some(_) | None => Ok(()),
         }?;
@@ -1350,10 +1352,10 @@ where
 
     for span in ctx.event_scope().into_iter().flat_map(Scope::root_to_leaf) {
       let exts = span.extensions();
-      if let Some(fields) = exts.get::<FormattedFields<N>>()
+      if let Some(fields) = FormattedFields::<N>::shown(&exts)
         && !fields.is_empty()
       {
-        write!(writer, " {}", dimmed.paint(fields.fields()))?;
+        write!(writer, " {}", dimmed.paint(fields))?;
       }
     }
     writeln!(writer)
@@ -2113,7 +2115,7 @@ pub(super) mod test {
   use strict_test_support::ensure_eq;
   use strict_test_support::ensure_ok;
   use strict_test_support::ensure_some;
-  use tracing::dispatcher::Dispatch;
+  use tracing::dispatcher::TryIntoDispatch;
   use tracing::dispatcher::set_default;
   use tracing::field::Empty;
   use tracing::subscriber::with_default;
@@ -2124,9 +2126,13 @@ pub(super) mod test {
   use crate::fmt::SubscriberBuilder;
   use crate::fmt::test::MockMakeWriter;
   use crate::fmt::time::FormatTime;
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -2366,7 +2372,7 @@ pub(super) mod test {
 
     with_default(subscriber, || {
       tracing::info!(answer = 42_i64, enabled = true, "field fn event");
-    });
+    })?;
 
     let output = make_writer.get_string();
     ensure_contains(
@@ -2396,7 +2402,7 @@ pub(super) mod test {
 
     with_default(subscriber, || {
       tracing::info!(secret = "token", "redacted event");
-    });
+    })?;
 
     let output = make_writer.get_string();
     ensure_contains(
@@ -2431,7 +2437,7 @@ pub(super) mod test {
 
     with_default(subscriber, || {
       tracing::info!("pointer formatter");
-    });
+    })?;
 
     let output = make_writer.get_string();
     ensure_eq(
@@ -2459,7 +2465,7 @@ pub(super) mod test {
       let _recorded_span = span.record("second", 2);
       let _entered_span = span.enter();
       tracing::info!("inside recorded span");
-    });
+    })?;
 
     let output = make_writer.get_string();
     ensure_contains(
@@ -2516,7 +2522,7 @@ pub(super) mod test {
 
     with_default(subscriber, || {
       tracing::error!(error = error_ref, r#type = "config", "operation failed");
-    });
+    })?;
 
     let output = make_writer.get_string();
     ensure_contains(
@@ -2620,7 +2626,7 @@ pub(super) mod test {
       )),
       "line and file regex compiles",
     )?;
-    let _default = set_default(&subscriber.into());
+    let _default = set_default(&subscriber.try_into_dispatch()?);
     tracing::info!("hello");
     let result = make_writer.get_string();
     ensure(expected.is_match(&result), "line and file output matches expected shape")
@@ -2642,7 +2648,7 @@ pub(super) mod test {
       Regex::new("^fake time tracing_subscriber::fmt::format::test: [0-9]+: hello\n$"),
       "line regex compiles",
     )?;
-    let _default = set_default(&subscriber.into());
+    let _default = set_default(&subscriber.try_into_dispatch()?);
     tracing::info!("hello");
     let result = make_writer.get_string();
     ensure(expected.is_match(&result), "line output matches expected shape")
@@ -2699,8 +2705,8 @@ pub(super) mod test {
     ensure_pretty_default_output()
   }
 
-  fn assert_info_hello(subscriber: impl Into<Dispatch>, buf: &MockMakeWriter, expected: &str) -> Result<(), TestError> {
-    let _default = set_default(&subscriber.into());
+  fn assert_info_hello(subscriber: impl TryIntoDispatch<Error = SubscriberError>, buf: &MockMakeWriter, expected: &str) -> Result<(), TestError> {
+    let _default = set_default(&subscriber.try_into_dispatch()?);
     tracing::info!("hello");
     let result = buf.get_string();
 
@@ -2716,8 +2722,8 @@ pub(super) mod test {
   // When numeric characters are used they often form a non-deterministic value as they usually
   // represent things like a thread id or line number. This assert method should be used when
   // non-deterministic numeric characters are present.
-  fn assert_info_hello_ignore_numeric(subscriber: impl Into<Dispatch>, buf: &MockMakeWriter, expected: &str) -> Result<(), TestError> {
-    let _default = set_default(&subscriber.into());
+  fn assert_info_hello_ignore_numeric(subscriber: impl TryIntoDispatch<Error = SubscriberError>, buf: &MockMakeWriter, expected: &str) -> Result<(), TestError> {
+    let _default = set_default(&subscriber.try_into_dispatch()?);
     tracing::info!("hello");
 
     let regex = ensure_ok(Regex::new("[0-9]+"), "numeric regex compiles")?;
@@ -2750,7 +2756,7 @@ pub(super) mod test {
       let span1 = tracing::info_span!("span1", span = 1);
       let span2 = tracing::info_span!(parent: &span1, "span2", span = 2);
       tracing::info!(parent: &span2, "hello");
-    });
+    })?;
     let result = make_writer.get_string();
     ensure_eq(
       String::from(result.as_str()),
@@ -2802,7 +2808,7 @@ pub(super) mod test {
       )
       .map(drop)
       .map_err(TestError::from)
-    })
+    })?
   }
 
   mod default {

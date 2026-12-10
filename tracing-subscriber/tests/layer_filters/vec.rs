@@ -2,6 +2,9 @@ use tracing_core::subscriber::SubscriberError;
 /// Native failures from these behavioral checks.
 #[derive(Debug, thiserror::Error)]
 enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
   /// A boolean expectation failed.
   #[error(transparent)]
   Condition(#[from] strict_test_support::ConditionFailure),
@@ -52,7 +55,7 @@ fn with_filters_unboxed() -> Result<(), TestError> {
   let info_layer = raw_info_layer.with_filter(LevelFilter::INFO);
 
   let subscriber = tracing_subscriber::registry().with(vec![trace_layer, debug_layer, info_layer]);
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   tracing::trace!("hello trace");
   tracing::debug!("hello debug");
@@ -90,7 +93,7 @@ fn with_filters_boxed() -> Result<(), TestError> {
     .boxed();
 
   let subscriber = tracing_subscriber::registry().with(vec![unfiltered_layer, debug_layer, target_layer]);
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   tracing::trace!("hello trace");
   tracing::debug!("hello debug");

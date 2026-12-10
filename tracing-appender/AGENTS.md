@@ -5,13 +5,12 @@
 ## Architecture
 
 - `non_blocking.rs` — `NonBlocking` is a `Clone` writer that implements both `std::io::Write` and `tracing_subscriber`'s `MakeWriter`; each write ships a `Msg::Line(Vec<u8>)` over a bounded `crossbeam-channel` to an off-thread `Worker`. `NonBlockingBuilder` configures `buffered_lines_limit` (default `DEFAULT_BUFFERED_LINES_LIMIT` = 128_000), `lossy` (default `true`), and `thread_name`. `ErrorCounter` (an `Arc<AtomicUsize>`, exposed via `dropped_lines()`) counts drops; it only increments in lossy mode. The crate-level `non_blocking()` fn is the convenience constructor returning `(NonBlocking, WorkerGuard)`.
-- `worker.rs` — `Worker<T: Write>` owns the receiver and the real writer; `work()` blocks on the first `recv()`, then drains via `try_recv()` and flushes per batch. `WorkerState` (`Empty`/`Disconnected`/`Continue`/`Shutdown`) drives the loop in `worker_thread()`.
+- `non_blocking/worker.rs` — `Worker<T: Write>` owns the receiver and the real writer; `work()` blocks on the first `recv()`, then drains via `try_recv()` and flushes per batch. `WorkerState` (`Empty`/`Disconnected`/`Continue`/`Shutdown`) drives the loop in `worker_thread()`.
 - `rolling.rs` / `rolling/builder.rs` — `RollingFileAppender` (blocking `Write` + `MakeWriter`) rotates per `Rotation` (`MINUTELY`/`HOURLY`/`DAILY`/`WEEKLY`/`NEVER`, all UTC). The free fns `minutely`/`hourly`/`daily`/`weekly`/`never`, `RollingFileAppender::new()`, and `Builder::build()` are fallible and return `Result<_, InitError>`. `Builder` adds `filename_prefix`/`filename_suffix`/`max_log_files`/`latest_symlink`. Rollover timing is a lock-free `AtomicUsize` (`next_date` as a unix timestamp; `0` means never-rotate) advanced via `compare_exchange`. Date formats are parsed with `time::format_description::parse_borrowed::<1>`, so the manifest must keep `time`'s `formatting` and `parsing` features.
-- `sync.rs` — internal `RwLock` wrapper around the `File`, swappable for `parking_lot` (see Features).
 
 ## Features
 
-- `parking_lot` (optional, off by default) — swaps `std::sync::RwLock` for `parking_lot::RwLock` in `sync.rs`. The `std` wrapper deliberately ignores lock poisoning (`unwrap_or_else(PoisonError::into_inner)`) to match `parking_lot`'s panic-free API.
+- `parking_lot` — an empty feature. `RollingFileAppender` always guards its `File` with `parking_lot::RwLock`, so the lock behaves the same in every dependency graph.
 
 ## Testing & benches
 

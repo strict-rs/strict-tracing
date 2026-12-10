@@ -18,7 +18,7 @@
 //!
 //! **Note**: This crate is currently experimental.
 //!
-//! *Compiler support: [requires `rustc` 1.96+][msrv]*
+//! *Compiler support: [requires `rustc` 1.100+][msrv]*
 //!
 //! [msrv]: #supported-rust-versions
 //!
@@ -168,7 +168,7 @@
 //! ## Supported Rust Versions
 //!
 //! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.96. The current Tracing version is not guaranteed to build on
+//! version is 1.100. The current Tracing version is not guaranteed to build on
 //! Rust versions earlier than the minimum supported version.
 //!
 //! Tracing follows the same compiler support policies as the rest of the Tokio
@@ -237,8 +237,7 @@ impl WithContext {
 mod backtrace;
 #[cfg(feature = "traced-error")]
 mod error;
-#[path = "layer.rs"]
-mod layer_impl;
+mod layer;
 pub use self::backtrace::SpanTrace;
 pub use self::backtrace::SpanTraceStatus;
 #[cfg(feature = "traced-error")]
@@ -249,9 +248,7 @@ pub use self::error::InstrumentError;
 pub use self::error::InstrumentResult;
 #[cfg(feature = "traced-error")]
 pub use self::error::TracedError;
-pub use self::layer_impl::ErrorLayer;
-/// Crate-root alias for internal bridge types shared by sibling modules.
-pub(crate) use crate as layer;
+pub use self::layer::ErrorLayer;
 
 #[cfg(feature = "traced-error")]
 #[cfg_attr(docsrs, doc(cfg(feature = "traced-error")))]
@@ -274,9 +271,14 @@ mod tests {
   use std::string::String;
   use std::vec::Vec;
 
+  use tracing::subscriber::SubscriberError;
+
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -362,7 +364,7 @@ mod tests {
   #[test]
   fn with_context_visits_metadata_and_honors_early_stop() -> Result<(), TestError> {
     let bridge = WithContext::new(visit_context_for_test);
-    let dispatch = Dispatch::new(NoSubscriber::new());
+    let dispatch = Dispatch::new(NoSubscriber::new())?;
     let context_id = context_span_id();
     let mut visits = Vec::new();
     bridge.with_context(&dispatch, context_id, |metadata, fields| {

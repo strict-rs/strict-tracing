@@ -27,13 +27,23 @@ mod tests {
   use tracing::subscriber::with_default;
   use tracing::trace;
   use tracing_core::subscriber::SubscriberError;
+  /// Native failures from these behavioral checks.
+  #[derive(Debug, thiserror::Error)]
+  enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
+    /// The mock expectations were not met.
+    #[error(transparent)]
+    Finished(#[from] ResultFailure<SubscriberError>),
+  }
   use tracing_mock::*;
 
   macro_rules! event_without_message {
     ($name:ident : $e:expr) => {
       #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
       #[test]
-      fn $name() -> Result<(), ResultFailure<SubscriberError>> {
+      fn $name() -> Result<(), TestError> {
         let (subscriber, handle) = subscriber::mock()
           .expect_when(STATIC_MAX_LEVEL.enables(Level::INFO), |builder| {
             builder.event(
@@ -50,7 +60,7 @@ mod tests {
 
         with_default(subscriber, || {
           info!(answer = $e, to_question = "life, the universe, and everything");
-        });
+        })?;
 
         ensure_ok(handle.finished(), "mock expectations should finish")?;
         Ok(())
@@ -70,7 +80,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn event_with_message() -> Result<(), ResultFailure<SubscriberError>> {
+  fn event_with_message() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::DEBUG), |builder| {
         builder.event(expect::event().with_fields(
@@ -82,7 +92,7 @@ mod tests {
 
     with_default(subscriber, || {
       debug!("hello from my tracing::event! yak shaved = {:?}", true);
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -90,7 +100,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn message_without_delims() -> Result<(), ResultFailure<SubscriberError>> {
+  fn message_without_delims() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::DEBUG), |builder| {
         builder.event(
@@ -109,7 +119,7 @@ mod tests {
     with_default(subscriber, || {
       let question = "life, the universe, and everything";
       debug!(answer = 42, question, "hello from {where}! tricky? {:?}!", true, where = "my event");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -117,7 +127,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn string_message_without_delims() -> Result<(), ResultFailure<SubscriberError>> {
+  fn string_message_without_delims() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::DEBUG), |builder| {
         builder.event(
@@ -136,7 +146,7 @@ mod tests {
     with_default(subscriber, || {
       let question = "life, the universe, and everything";
       debug!(answer = 42, question, "hello from my event");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -144,7 +154,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn one_with_everything() -> Result<(), ResultFailure<SubscriberError>> {
+  fn one_with_everything() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::ERROR), |builder| {
         builder.event(
@@ -175,7 +185,7 @@ mod tests {
           { foo = 666, bar = false, like_a_butterfly = 42.0 },
            "{:#x} make me one with{what:.>20}", 4_277_009_102_u64, what = "everything"
       );
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -183,7 +193,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn moved_field() -> Result<(), ResultFailure<SubscriberError>> {
+  fn moved_field() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::INFO), |builder| {
         builder.event(expect::event().with_fields(expect::field("foo").with_value(&display("hello from my event")).only()))
@@ -193,7 +203,7 @@ mod tests {
     with_default(subscriber, || {
       let from = "my event";
       tracing::event!(Level::INFO, foo = display(format!("hello from {from}")));
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -201,7 +211,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn dotted_field_name() -> Result<(), ResultFailure<SubscriberError>> {
+  fn dotted_field_name() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::INFO), |builder| {
         builder.event(
@@ -217,7 +227,7 @@ mod tests {
       .run_with_handle();
     with_default(subscriber, || {
       tracing::event!(Level::INFO, foo.bar = true, foo.baz = false);
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -225,7 +235,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn borrowed_field() -> Result<(), ResultFailure<SubscriberError>> {
+  fn borrowed_field() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::INFO), |builder| {
         builder.event(expect::event().with_fields(expect::field("foo").with_value(&display("hello from my event")).only()))
@@ -237,7 +247,7 @@ mod tests {
       let mut message = format!("hello from {from}");
       tracing::event!(Level::INFO, foo = display(&message));
       message.push_str(", which happened!");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -247,7 +257,7 @@ mod tests {
   #[test]
   // If emitting log instrumentation, this gets moved anyway, breaking the test.
   #[cfg(not(feature = "log"))]
-  fn move_field_out_of_struct() -> Result<(), ResultFailure<SubscriberError>> {
+  fn move_field_out_of_struct() -> Result<(), TestError> {
     use tracing::field::debug;
 
     #[derive(Debug)]
@@ -281,14 +291,14 @@ mod tests {
       };
       debug!(x = debug(pos.x), y = debug(pos.y));
       debug!(target: "app_events", { position = debug(pos) }, "New position");
-    });
+    })?;
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
   }
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn display_shorthand() -> Result<(), ResultFailure<SubscriberError>> {
+  fn display_shorthand() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::TRACE), |builder| {
         builder.event(expect::event().with_fields(expect::field("my_field").with_value(&display("hello world")).only()))
@@ -297,7 +307,7 @@ mod tests {
       .run_with_handle();
     with_default(subscriber, || {
       tracing::event!(Level::TRACE, my_field = %"hello world");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -305,7 +315,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn debug_shorthand() -> Result<(), ResultFailure<SubscriberError>> {
+  fn debug_shorthand() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::TRACE), |builder| {
         builder.event(expect::event().with_fields(expect::field("my_field").with_value(&debug("hello world")).only()))
@@ -314,7 +324,7 @@ mod tests {
       .run_with_handle();
     with_default(subscriber, || {
       tracing::event!(Level::TRACE, my_field = ?"hello world");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -322,7 +332,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn both_shorthands() -> Result<(), ResultFailure<SubscriberError>> {
+  fn both_shorthands() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::TRACE), |builder| {
         builder.event(
@@ -338,7 +348,7 @@ mod tests {
       .run_with_handle();
     with_default(subscriber, || {
       tracing::event!(Level::TRACE, display_field = %"hello world", debug_field = ?"hello world");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -357,7 +367,7 @@ mod tests {
   )))]
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn explicit_child() -> Result<(), ResultFailure<SubscriberError>> {
+  fn explicit_child() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .new_span(expect::span().named("foo"))
       .event(expect::event().with_ancestry(expect::has_explicit_parent("foo")))
@@ -367,7 +377,7 @@ mod tests {
     with_default(subscriber, || {
       let foo = tracing::span!(Level::TRACE, "foo");
       tracing::event!(parent: foo.id(), Level::TRACE, "bar");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -387,7 +397,7 @@ mod tests {
   )))]
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn explicit_child_at_levels() -> Result<(), ResultFailure<SubscriberError>> {
+  fn explicit_child_at_levels() -> Result<(), TestError> {
     // `warn!` is used only here; keep its import inside this cfg-gated test so a
     // `max_level_*` cap that removes the test does not orphan the import.
     use tracing::warn;
@@ -409,7 +419,7 @@ mod tests {
       info!(parent: foo.id(), "c");
       warn!(parent: foo.id(), "d");
       error!(parent: foo.id(), "e");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -417,7 +427,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn option_values() -> Result<(), ResultFailure<SubscriberError>> {
+  fn option_values() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::TRACE), |builder| {
         builder.event(
@@ -448,7 +458,7 @@ mod tests {
         some_u64 = some_u64,
         none_u64 = none_u64
       );
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -456,7 +466,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn option_ref_values() -> Result<(), ResultFailure<SubscriberError>> {
+  fn option_ref_values() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::TRACE), |builder| {
         builder.event(
@@ -487,7 +497,7 @@ mod tests {
         some_u64 = some_u64,
         none_u64 = none_u64
       );
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -495,7 +505,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn option_ref_mut_values() -> Result<(), ResultFailure<SubscriberError>> {
+  fn option_ref_mut_values() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::TRACE), |builder| {
         builder.event(
@@ -526,7 +536,7 @@ mod tests {
         some_u64 = some_u64,
         none_u64 = none_u64
       );
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -534,7 +544,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn string_field() -> Result<(), ResultFailure<SubscriberError>> {
+  fn string_field() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::INFO), |builder| {
         builder
@@ -552,7 +562,7 @@ mod tests {
       my_string.push_str(" world!");
 
       tracing::event!(Level::INFO, my_string);
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -630,7 +640,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn constant_field_name() -> Result<(), ResultFailure<SubscriberError>> {
+  fn constant_field_name() -> Result<(), TestError> {
     let expect_event = || {
       expect::event().with_fields(
         expect::field("foo")
@@ -658,7 +668,7 @@ mod tests {
 
     with_default(subscriber, || {
       emit_constant_field_name_events!();
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -666,7 +676,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn keyword_ident_in_field_name() -> Result<(), ResultFailure<SubscriberError>> {
+  fn keyword_ident_in_field_name() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::ERROR), |builder| {
         builder.event(expect::event().with_fields(expect::field("crate").with_value(&"tracing")))
@@ -674,14 +684,14 @@ mod tests {
       .only()
       .run_with_handle();
 
-    with_default(subscriber, || error!(crate = "tracing", "message"));
+    with_default(subscriber, || error!(crate = "tracing", "message"))?;
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
   }
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn raw_ident_in_field_name() -> Result<(), ResultFailure<SubscriberError>> {
+  fn raw_ident_in_field_name() -> Result<(), TestError> {
     let (subscriber, handle) = subscriber::mock()
       .expect_when(STATIC_MAX_LEVEL.enables(Level::ERROR), |builder| {
         builder.event(expect::event().with_fields(expect::field("this.type").with_value(&"Value")))
@@ -689,7 +699,7 @@ mod tests {
       .only()
       .run_with_handle();
 
-    with_default(subscriber, || error!(this.r#type = "Value"));
+    with_default(subscriber, || error!(this.r#type = "Value"))?;
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
   }

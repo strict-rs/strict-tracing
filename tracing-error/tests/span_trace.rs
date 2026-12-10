@@ -5,9 +5,13 @@ mod tests {
   use std::error::Error;
   use std::fmt;
 
+  use tracing::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// Retains the owning error when its source chain violates the contract.
     #[error("{context}: {error:?}")]
     MissingSource {
@@ -91,7 +95,7 @@ mod tests {
 
   fn with_error_layer<T>(run: impl FnOnce() -> Result<T, TestError>) -> Result<T, TestError> {
     let subscriber = tracing_subscriber::registry().with(ErrorLayer::default());
-    with_default(subscriber, run)
+    with_default(subscriber, run)?
   }
 
   fn capture_nested_trace() -> Result<SpanTrace, TestError> {
@@ -126,7 +130,7 @@ mod tests {
       )
       .map(drop)
       .map_err(TestError::from)
-    })?;
+    })??;
 
     with_error_layer(|| {
       let span = tracing::info_span!("captured");
@@ -198,7 +202,7 @@ mod tests {
       let span = tracing::info_span!("unsupported");
       let _guard = span.enter();
       Ok(SpanTrace::capture())
-    })?;
+    })??;
     let unsupported_display = unsupported.to_string();
     ensure(
       !unsupported_display.contains("unsupported"),

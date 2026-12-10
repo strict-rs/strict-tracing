@@ -845,12 +845,7 @@ mod tests {
 
     for (input, expected_tokens) in cases {
       let args = ensure_ok(syn::parse2::<InstrumentArgs>(input), "supported level literal or path parses")?;
-      ensure_eq(
-        level_tokens(&args.level()),
-        (expected_tokens).clone(),
-        "parsed level emits expected tokens",
-      )
-      .map(drop)?;
+      ensure_eq(level_tokens(&args.level()), expected_tokens, "parsed level emits expected tokens").map(drop)?;
     }
 
     ensure_rejects(

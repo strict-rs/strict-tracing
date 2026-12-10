@@ -13,6 +13,7 @@ use tracing::debug;
 use tracing::error;
 use tracing::info;
 use tracing::span;
+use tracing::subscriber::SubscriberError;
 use tracing::subscriber::with_default;
 use tracing::trace;
 use tracing::warn;
@@ -165,7 +166,7 @@ fn shave_all(yaks: usize) -> usize {
   yaks_shaved
 }
 
-fn main() {
+fn main() -> Result<(), SubscriberError> {
   let subscriber = JsonSubscriber {
     next_id: AtomicU64::new(1),
   };
@@ -180,5 +181,5 @@ fn main() {
       message = "yak shaving completed.",
       all_yaks_shaved = number_shaved == number_of_yaks,
     );
-  });
+  })
 }

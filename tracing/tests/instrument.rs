@@ -18,6 +18,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -110,7 +113,7 @@ mod tests {
         .instrument(tracing::span!(Level::TRACE, "bar")),
       );
       Ok(())
-    })
+    })?
   }
 
   #[test]
@@ -182,7 +185,7 @@ mod tests {
       ensure_eq(ready_output, 7_u64, "instrumented future output is preserved")
         .map(drop)
         .map_err(TestError::from)
-    })
+    })?
   }
 
   #[test]
@@ -213,13 +216,13 @@ mod tests {
       ensure(instrumented.now_or_never().is_some(), "future with current span completes")
         .map(drop)
         .map_err(TestError::from)
-    })
+    })?
   }
 
   #[test]
   fn with_dispatch_accessors_expose_dispatch_and_inner_future() -> Result<(), TestError> {
     let subscriber = subscriber::mock().run();
-    let mut with_dispatch = 5_u64.with_subscriber(subscriber);
+    let mut with_dispatch = 5_u64.with_subscriber(subscriber)?;
 
     ensure_eq(*with_dispatch.inner(), 5_u64, "shared inner accessor exposes the value").map(drop)?;
     *with_dispatch.inner_mut() = 8_u64;
@@ -258,9 +261,9 @@ mod tests {
         144_u64
       }
       .with_current_subscriber()
-    });
+    })?;
 
-    let maybe_output = with_default(other_subscriber, || with_dispatch.now_or_never());
+    let maybe_output = with_default(other_subscriber, || with_dispatch.now_or_never())?;
     let output = ensure_some(maybe_output, "with_current_subscriber future completes")?;
     ensure_eq(output, 144_u64, "with_current_subscriber preserves future output").map(drop)?;
     ensure_ok(captured_handle.finished(), "captured subscriber should receive the event").map_err(TestError::from)

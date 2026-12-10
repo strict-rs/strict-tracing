@@ -1,4 +1,6 @@
 use tracing_core::Event;
+use tracing_core::dispatcher::Operation;
+use tracing_core::dispatcher::ok_or_report;
 use tracing_core::metadata::Metadata;
 use tracing_core::span;
 use tracing_core::subscriber::Subscriber;
@@ -81,10 +83,7 @@ where
     let Some(subscriber) = self.subscriber else {
       return span::Current::none();
     };
-    match subscriber.current_span() {
-      Ok(current) => current,
-      Err(_error) => span::Current::none(),
-    }
+    ok_or_report(Operation::CurrentSpan, subscriber.current_span()).unwrap_or_else(span::Current::none)
   }
 
   /// Returns whether the wrapped subscriber would enable the current span.
@@ -98,7 +97,7 @@ where
       // TODO(eliza): would it be more correct for this to return an `Option`?
       return true;
     };
-    subscriber.enabled(metadata).unwrap_or_default()
+    ok_or_report(Operation::Enabled, subscriber.enabled(metadata)).unwrap_or(false)
   }
 
   /// Records the provided `event` with the wrapped subscriber.
@@ -121,7 +120,7 @@ where
   #[inline]
   pub fn event(&self, event: &Event<'_>) {
     if let Some(subscriber) = self.subscriber {
-      let _ignored = subscriber.event(event);
+      let _recorded = ok_or_report(Operation::Event, subscriber.event(event));
     }
   }
 
@@ -173,7 +172,8 @@ where
   ///     let _guard = span.enter();
   ///     tracing::info!("contextual span");
   ///     // Prints: Event in span: Some("span")
-  /// });
+  /// })?;
+  /// # Ok::<(), tracing::subscriber::SubscriberError>(())
   /// ```
   ///
   /// <pre class="ignore" style="white-space:normal;font:inherit;">
@@ -281,7 +281,7 @@ where
     S: for<'lookup> LookupSpan<'lookup>,
   {
     let subscriber = *self.subscriber.as_ref()?;
-    let current = subscriber.current_span().ok()?;
+    let current = ok_or_report(Operation::CurrentSpan, subscriber.current_span())?;
     let id = *current.id()?;
     let span = subscriber.span(id);
 

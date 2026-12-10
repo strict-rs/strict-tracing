@@ -19,6 +19,7 @@ The argument-parsing unit tests (including the dual-polarity duplicate-guard cas
 ## Gotchas
 
 - The two-pass parse means a change to `gen_function`/`gen_block` must work for *both* a real `syn::Block` and a raw-`TokenStream` body; don't assume the body is parseable AST.
+- Generated code names `Option`, `Ok`, and `Err` through `::tracing::__macro_support`, never bare and never through `::core`. The function's module can import its own `Ok` (`anyhow` and `eyre` each export one), and a crate can depend on another crate named `core`. The facade's `tests/ui/pass/result_variant_shadowing.rs` and `tests/ui/pass/crate_named_core.rs` cover both.
 - A `fields(...)` entry whose name matches a non-skipped argument implicitly skips that argument (to avoid double-recording) — unless the field name is a constant `{EXPR}` form, in which case dedup would cost runtime and you must `skip` it explicitly.
 - A bare `fields(foo)` (no value) emits `::tracing::field::Empty`, not a local-variable shorthand — this is a deliberately frozen breaking-change footgun noted in `attr.rs`.
 - Visibility here encodes the facade contract: items the shim or a sibling module consumes are genuinely `pub`; module-local helpers stay private. Never reintroduce `pub(crate)` — the `unreachable_pub` + `redundant_pub_crate` deny pair is what forced this crate into existence.

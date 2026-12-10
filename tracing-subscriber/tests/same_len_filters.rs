@@ -8,6 +8,9 @@ use tracing_subscriber::filter;
 /// Native failures from these behavioral checks.
 #[derive(Debug, thiserror::Error)]
 enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
   /// A boolean expectation failed.
   #[error(transparent)]
   Condition(#[from] strict_test_support::ConditionFailure),
@@ -43,7 +46,7 @@ mod tests {
     with_default(subscriber, || {
       tracing::trace!(target: "foo", "foo");
       tracing::trace!(target: "bar", "bar");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -61,7 +64,7 @@ mod tests {
     with_default(subscriber, || {
       tracing::trace!(foo = 1);
       tracing::trace!(bar = 3);
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -92,7 +95,7 @@ mod tests {
     with_default(subscriber, || {
       tracing::trace_span!("foo", bar = 1);
       tracing::trace_span!("baz", boz = 1);
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())

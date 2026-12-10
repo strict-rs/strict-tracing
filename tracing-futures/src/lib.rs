@@ -15,7 +15,7 @@
 //! * [`WithSubscriber`] allows a `tracing` [`Subscriber`] to be attached to a future, sink, stream,
 //!   or executor.
 //!
-//! *Compiler support: [requires `rustc` 1.96+][msrv]*
+//! *Compiler support: [requires `rustc` 1.100+][msrv]*
 //!
 //! [msrv]: #supported-rust-versions
 //!
@@ -45,7 +45,7 @@
 //! ## Supported Rust Versions
 //!
 //! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.96. The current Tracing version is not guaranteed to build on
+//! version is 1.100. The current Tracing version is not guaranteed to build on
 //! Rust versions earlier than the minimum supported version.
 //!
 //! Tracing follows the same compiler support policies as the rest of the Tokio
@@ -78,6 +78,8 @@ use tracing::Dispatch;
 use tracing::Span;
 #[cfg(feature = "std")]
 use tracing::dispatcher;
+#[cfg(feature = "std")]
+use tracing::dispatcher::TryIntoDispatch;
 
 /// Implementations for `Instrument`ed future executors.
 pub mod executor;
@@ -173,16 +175,25 @@ pub trait WithSubscriber: Sized {
   /// When the wrapped type is an executor, the subscriber will be set as the
   /// default for any futures spawned on that executor.
   ///
+  /// The argument is a [`Subscriber`], which is registered here, or a [`Dispatch`], which
+  /// already is.
+  ///
+  /// # Errors
+  ///
+  /// Returns the subscriber's error if it cannot be registered as a dispatcher. A
+  /// [`Dispatch`] cannot fail here: its error type is [`Infallible`].
+  ///
   /// [`Subscriber`]: tracing::Subscriber
   /// [default]: tracing::dispatcher#setting-the-default-subscriber
-  fn with_subscriber<S>(self, subscriber: S) -> WithDispatch<Self>
+  /// [`Infallible`]: core::convert::Infallible
+  fn with_subscriber<S>(self, subscriber: S) -> Result<WithDispatch<Self>, S::Error>
   where
-    S: Into<Dispatch>,
+    S: TryIntoDispatch,
   {
-    WithDispatch {
+    Ok(WithDispatch {
       inner:    self,
-      dispatch: subscriber.into(),
-    }
+      dispatch: subscriber.try_into_dispatch()?,
+    })
   }
 
   /// Attaches the current [default] [`Subscriber`] to this type, returning a
@@ -485,6 +496,9 @@ mod tests {
     /// Native failures from these behavioral checks.
     #[derive(Debug, thiserror::Error)]
     enum TestError {
+      /// The subscriber could not be registered as a dispatcher.
+      #[error(transparent)]
+      Registration(#[from] SubscriberError),
       /// A boolean expectation failed.
       #[error(transparent)]
       Condition(#[from] strict_test_support::ConditionFailure),
@@ -531,7 +545,7 @@ mod tests {
           "instrumented futures 0.3 stream resolves synchronously",
         )?;
         Ok::<(), TestError>(())
-      })?;
+      })??;
       ensure_ok(handle.finished(), "mock expectations should finish")?;
       Ok(())
     }
@@ -559,7 +573,7 @@ mod tests {
         ensure(output.is_ok(), "instrumented futures 0.3 sink send succeeds")
           .map(drop)
           .map_err(TestError::from)
-      })?;
+      })??;
       ensure_ok(handle.finished(), "mock expectations should finish")?;
       Ok(())
     }

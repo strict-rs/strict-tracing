@@ -3,12 +3,7 @@
 pub mod ancestry;
 pub mod event;
 pub mod expect;
-#[doc(hidden)]
-pub mod failure;
 pub mod field;
-/// Shared metadata expectation helpers.
-#[doc(hidden)]
-pub mod metadata;
 pub mod span;
 pub mod subscriber;
 

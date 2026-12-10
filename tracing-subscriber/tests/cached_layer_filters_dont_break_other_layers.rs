@@ -9,6 +9,16 @@ mod tests {
   use tracing::Level;
   use tracing::subscriber::set_default;
   use tracing_core::subscriber::SubscriberError;
+  /// Native failures from these behavioral checks.
+  #[derive(Debug, thiserror::Error)]
+  enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
+    /// The mock expectations were not met.
+    #[error(transparent)]
+    Finished(#[from] ResultFailure<SubscriberError>),
+  }
   use tracing_mock::expect;
   use tracing_mock::layer;
   use tracing_mock::layer::MockLayer;
@@ -17,14 +27,14 @@ mod tests {
   use tracing_subscriber::prelude::*;
 
   #[test]
-  fn layer_filters() -> Result<(), ResultFailure<SubscriberError>> {
+  fn layer_filters() -> Result<(), TestError> {
     let (unfiltered, unfiltered_handle) = unfiltered("unfiltered");
     let (filtered, filtered_handle) = filtered("filtered");
 
     let subscriber = tracing_subscriber::registry()
       .with(unfiltered)
       .with(filtered.with_filter(filter()));
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     events();
 
@@ -34,7 +44,7 @@ mod tests {
   }
 
   #[test]
-  fn layered_layer_filters() -> Result<(), ResultFailure<SubscriberError>> {
+  fn layered_layer_filters() -> Result<(), TestError> {
     let (unfiltered1, unfiltered1_handle) = unfiltered("unfiltered_1");
     let (unfiltered2, unfiltered2_handle) = unfiltered("unfiltered_2");
     let unfiltered = unfiltered1.and_then(unfiltered2);
@@ -44,7 +54,7 @@ mod tests {
     let filtered = filtered1.with_filter(filter()).and_then(filtered2.with_filter(filter()));
 
     let subscriber = tracing_subscriber::registry().with(unfiltered).with(filtered);
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     events();
 
@@ -56,7 +66,7 @@ mod tests {
   }
 
   #[test]
-  fn out_of_order() -> Result<(), ResultFailure<SubscriberError>> {
+  fn out_of_order() -> Result<(), TestError> {
     let (unfiltered1, unfiltered1_handle) = unfiltered("unfiltered_1");
     let (unfiltered2, unfiltered2_handle) = unfiltered("unfiltered_2");
 
@@ -68,7 +78,7 @@ mod tests {
       .with(filtered1.with_filter(filter()))
       .with(unfiltered2)
       .with(filtered2.with_filter(filter()));
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
     events();
 
     ensure_ok(unfiltered1_handle.finished(), "mock expectations should finish")?;
@@ -79,7 +89,7 @@ mod tests {
   }
 
   #[test]
-  fn mixed_layered() -> Result<(), ResultFailure<SubscriberError>> {
+  fn mixed_layered() -> Result<(), TestError> {
     let (unfiltered1, unfiltered1_handle) = unfiltered("unfiltered_1");
     let (unfiltered2, unfiltered2_handle) = unfiltered("unfiltered_2");
     let (filtered1, filtered1_handle) = filtered("filtered_1");
@@ -89,7 +99,7 @@ mod tests {
     let layered2 = unfiltered2.and_then(filtered2.with_filter(filter()));
 
     let subscriber = tracing_subscriber::registry().with(layered1).with(layered2);
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     events();
 

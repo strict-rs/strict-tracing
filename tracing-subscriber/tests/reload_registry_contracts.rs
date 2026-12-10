@@ -8,10 +8,13 @@ mod tests {
   use std::sync::Arc;
 
   use parking_lot::Mutex;
-
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -176,17 +179,13 @@ mod tests {
       let event_span_name = ctx.event_span(event).map(|span_ref| span_ref.name().to_owned());
       let leaf_to_root = ctx
         .event_scope(event)
-        .map(|scope| scope.map(|span_ref| span_ref.name().to_owned()).collect::<Vec<_>>())
-        .unwrap_or_default();
-      let root_to_leaf = ctx
-        .event_scope(event)
-        .map(|scope| {
-          scope
-            .root_to_leaf()
-            .map(|span_ref| span_ref.name().to_owned())
-            .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+        .map_or_default(|scope| scope.map(|span_ref| span_ref.name().to_owned()).collect::<Vec<_>>());
+      let root_to_leaf = ctx.event_scope(event).map_or_default(|scope| {
+        scope
+          .root_to_leaf()
+          .map(|span_ref| span_ref.name().to_owned())
+          .collect::<Vec<_>>()
+      });
 
       let mut observation = ContextObservation {
         current_name,
@@ -202,7 +201,7 @@ mod tests {
       };
 
       let mut extensions = span_ref.extensions_mut();
-      observation.span_note = extensions.get_mut::<SpanNote>().map(|note| note.label.clone());
+      observation.span_note = extensions.get::<SpanNote>()?.map(|note| note.label.clone());
       observation.duplicate_insert_returned_attempt = extensions
         .insert(SpanNote {
           label: "attempt".to_owned(),
@@ -211,13 +210,13 @@ mod tests {
       observation.replaced_note = extensions
         .replace(ReplaceNote {
           label: "after"
-        })
+        })?
         .map(|note| note.label);
-      observation.removed_note = extensions.remove::<RemoveNote>().map(|note| note.label);
-      if let Some(note) = extensions.get_mut::<MutableNote>() {
+      observation.removed_note = extensions.remove::<RemoveNote>()?.map(|note| note.label);
+      observation.mutated_note = extensions.update::<MutableNote, _>(|note| {
         note.label = "after".to_owned();
-        observation.mutated_note = Some(note.label.clone());
-      }
+        note.label.clone()
+      })?;
       drop(extensions);
 
       self.observations.lock().push(observation);
@@ -282,7 +281,7 @@ mod tests {
         .with_level(false)
         .with_target(false),
     );
-    let dispatch = Dispatch::new(subscriber);
+    let dispatch = Dispatch::new(subscriber)?;
 
     with_default(&dispatch, || -> Result<(), TestError> {
       tracing::debug!("debug before reload");
@@ -334,7 +333,7 @@ mod tests {
     let layer = ObservingLayer::default();
     let subscriber = tracing_subscriber::registry().with(layer.clone());
 
-    with_default(&Dispatch::new(subscriber), || {
+    with_default(&Dispatch::new(subscriber)?, || {
       let root = tracing::info_span!("root_span");
       let _root_entered = root.enter();
       let child = tracing::info_span!("child_span");
@@ -389,7 +388,7 @@ mod tests {
     .map(drop)?;
     ensure(
       observation.mutated_note.as_deref() == Some("after"),
-      "extension get_mut allows in-place mutation",
+      "extension update allows in-place mutation",
     )
     .map(drop)
     .map_err(TestError::from)
@@ -400,7 +399,7 @@ mod tests {
     let layer = CloseLayer::default();
     let subscriber = tracing_subscriber::registry().with(layer.clone());
 
-    with_default(&Dispatch::new(subscriber), || -> Result<(), TestError> {
+    with_default(&Dispatch::new(subscriber)?, || -> Result<(), TestError> {
       let span = tracing::info_span!("closed_after_last_handle");
       let cloned_span = span.clone();
       drop(span);
@@ -432,7 +431,7 @@ mod tests {
     };
     let subscriber = tracing_subscriber::registry().with(inner).with(outer);
 
-    with_default(&Dispatch::new(subscriber), || {
+    with_default(&Dispatch::new(subscriber)?, || {
       tracing::event!(Level::INFO, "ordered event");
     });
 

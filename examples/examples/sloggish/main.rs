@@ -16,13 +16,13 @@ use tracing::Level;
 use tracing::debug;
 use tracing::info;
 use tracing::span;
-use tracing::subscriber::SetGlobalDefaultError;
+use tracing::subscriber::GlobalDefaultError;
 use tracing::warn;
 
 pub mod sloggish_subscriber;
 use self::sloggish_subscriber::set_as_global_default;
 
-fn main() -> Result<(), SetGlobalDefaultError> {
+fn main() -> Result<(), GlobalDefaultError> {
   set_as_global_default(2)?;
 
   let app_span = span!(Level::TRACE, "", version = %5.0);

@@ -2,13 +2,23 @@ use strict_test_support::ResultFailure;
 use strict_test_support::ensure_ok;
 use tracing::subscriber::set_default;
 use tracing_core::subscriber::SubscriberError;
+/// Native failures from these behavioral checks.
+#[derive(Debug, thiserror::Error)]
+enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
+  /// The mock expectations were not met.
+  #[error(transparent)]
+  Finished(#[from] ResultFailure<SubscriberError>),
+}
 use tracing_mock::expect;
 use tracing_mock::layer::MockLayer;
 
 use super::*;
 
 #[test]
-fn basic_trees() -> Result<(), ResultFailure<SubscriberError>> {
+fn basic_trees() -> Result<(), TestError> {
   let (with_target, with_target_handle) = layer::named("info_with_target")
     .event(expect::event().at_level(Level::INFO).with_target("my_target"))
     .only()
@@ -33,7 +43,7 @@ fn basic_trees() -> Result<(), ResultFailure<SubscriberError>> {
     .with_filter(LevelFilter::INFO);
 
   let subscriber = tracing_subscriber::registry().with(info_tree).with(all);
-  let _guard = set_default(subscriber);
+  let _guard = set_default(subscriber)?;
 
   tracing::info!("hello world");
   tracing::trace!("hello trace");
@@ -47,7 +57,7 @@ fn basic_trees() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn filter_span_scopes() -> Result<(), ResultFailure<SubscriberError>> {
+fn filter_span_scopes() -> Result<(), TestError> {
   fn target_layer(target: &'static str) -> (MockLayer, subscriber::MockHandle) {
     layer::named(format!("target_{target}"))
       .enter(expect::span().with_target(target).at_level(Level::INFO))
@@ -123,7 +133,7 @@ fn filter_span_scopes() -> Result<(), ResultFailure<SubscriberError>> {
   let info_tree = info_layer.and_then(a_layer).and_then(b_layer).with_filter(LevelFilter::INFO);
 
   let subscriber = tracing_subscriber::registry().with(info_tree).with(all_layer);
-  let _guard = set_default(subscriber);
+  let _guard = set_default(subscriber)?;
 
   {
     let _a1 = tracing::trace_span!(target: "a", "a/trace").entered();

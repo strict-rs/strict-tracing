@@ -3,9 +3,13 @@
 #[cfg(test)]
 mod tests {
 
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -40,7 +44,7 @@ mod tests {
     // Using a scoped dispatcher makes the thread local state attempt to cache
     // the scoped default.
     #[cfg(feature = "std")]
-    dispatcher::with_default(&Dispatch::new(NoOpSubscriber::<Secondary>::new()), || {
+    dispatcher::with_default(&Dispatch::new(NoOpSubscriber::<Secondary>::new())?, || {
       dispatcher::get_default(|current| {
         ensure(current.is::<NoOpSubscriber<Secondary>>(), "overriden subscriber not set")
           .map(drop)
@@ -55,7 +59,7 @@ mod tests {
     })?;
 
     ensure_ok(
-      dispatcher::set_global_default(Dispatch::new(NoOpSubscriber::<Primary>::new())),
+      dispatcher::set_global_default(Dispatch::new(NoOpSubscriber::<Primary>::new())?),
       "set global dispatch failed",
     )?;
 

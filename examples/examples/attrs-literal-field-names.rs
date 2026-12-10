@@ -4,6 +4,7 @@
 use tracing::Level;
 use tracing::debug;
 use tracing::span;
+use tracing::subscriber::SubscriberError;
 use tracing::subscriber::with_default;
 use tracing_attributes::instrument;
 
@@ -19,7 +20,7 @@ fn suggest_band() -> String {
   String::from("Wild Pink")
 }
 
-fn main() {
+fn main() -> Result<(), SubscriberError> {
   let subscriber = tracing_subscriber::fmt()
     .with_env_filter("attrs_literal_field_names=trace")
     .finish();
@@ -27,5 +28,5 @@ fn main() {
     let span = span!(Level::TRACE, "get_band_rec", "guid:x-request-id" = "abcdef");
     let _enter = span.enter();
     let _band = suggest_band();
-  });
+  })
 }

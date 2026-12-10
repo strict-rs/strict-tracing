@@ -4,10 +4,14 @@
 mod tests {
 
   use tokio::task;
+  use tracing_core::subscriber::SubscriberError;
   use tracing_subscriber::util;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
     ResultTokioJoinError(#[from] strict_test_support::ResultFailure<task::JoinError>),
@@ -32,7 +36,7 @@ mod tests {
       let _current_span = tracing::Span::current();
     }
     .instrument(tracing::info_span!("hi"))
-    .with_subscriber(tracing_subscriber::registry());
+    .with_subscriber(tracing_subscriber::registry())?;
     ensure_ok(tokio::spawn(observed_current).await, "future with subscriber completes")?;
     Ok(())
   }

@@ -7,7 +7,7 @@
 //! a dedicated logging thread. It also provides a [`RollingFileAppender`] that can
 //! be used with _or_ without the non-blocking writer.
 //!
-//! *Compiler support: [requires `rustc` 1.96+][msrv]*
+//! *Compiler support: [requires `rustc` 1.100+][msrv]*
 //!
 //! [msrv]: #supported-rust-versions
 //! [`RollingFileAppender`]: rolling::RollingFileAppender
@@ -131,7 +131,7 @@
 //! ## Supported Rust Versions
 //!
 //! `tracing-appender` is built against the latest stable release. The minimum supported
-//! version is 1.96. The current `tracing-appender` version is not guaranteed to build on
+//! version is 1.100. The current `tracing-appender` version is not guaranteed to build on
 //! Rust versions earlier than the minimum supported version.
 //!
 //! Tracing follows the same compiler support policies as the rest of the Tokio
@@ -156,10 +156,6 @@ pub mod non_blocking;
 
 pub mod rolling;
 
-/// Synchronization primitives shared by rolling appenders.
-#[doc(hidden)]
-pub mod sync;
-
 /// Convenience function for creating a non-blocking, off-thread writer.
 ///
 /// See the [`non_blocking` module's docs][non_blocking]'s for more details.
@@ -169,12 +165,13 @@ pub mod sync;
 /// # Examples
 ///
 /// ``` rust
-/// # fn docs() {
+/// # fn docs() -> Result<(), tracing::subscriber::SubscriberError> {
 /// let (non_blocking, _guard) = tracing_appender::non_blocking(std::io::stdout());
 /// let subscriber = tracing_subscriber::fmt().with_writer(non_blocking);
 /// tracing::subscriber::with_default(subscriber.finish(), || {
 ///   tracing::event!(tracing::Level::INFO, "Hello");
-/// });
+/// })?;
+/// # Ok(())
 /// # }
 /// ```
 pub fn non_blocking<T: Write + Send + 'static>(writer: T) -> (NonBlocking, WorkerGuard) {

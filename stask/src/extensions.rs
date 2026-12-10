@@ -1,7 +1,5 @@
 //! Consumer-owned extension registry for `just x <name>` commands.
 
-use template_stask::ExtensionCommandSet;
-
 /// Build this repository's intentionally empty extension registry.
 ///
 /// # Errors
@@ -12,6 +10,6 @@ use template_stask::ExtensionCommandSet;
   clippy::single_call_fn,
   reason = "the named seam keeps strict-tracing's intentionally empty `x` registry a testable consumer composition boundary"
 )]
-pub fn commands() -> template_stask::Result<ExtensionCommandSet> {
+pub fn commands() -> template_stask::RegistryResult<()> {
   template_stask::empty_registry("strict-tracing extensions")
 }

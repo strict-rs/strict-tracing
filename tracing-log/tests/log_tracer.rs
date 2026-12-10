@@ -6,10 +6,13 @@ mod tests {
   use std::sync::Arc;
 
   use parking_lot::Mutex;
-
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -180,7 +183,7 @@ mod tests {
       ensure(found, "expected matching event in observed metadata")
         .map(drop)
         .map_err(TestError::from)
-    })
+    })?
   }
 
   /// Assert that the last observed event has the expected log classification and metadata.

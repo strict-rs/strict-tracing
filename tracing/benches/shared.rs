@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering;
 
 use criterion::Bencher;
 use criterion::BenchmarkGroup;
+use criterion::Criterion;
 use criterion::measurement::WallTime;
 use log::LevelFilter;
 use log::set_logger;
@@ -19,6 +20,8 @@ use tracing::Metadata;
 use tracing::Subscriber;
 use tracing::field;
 use tracing::span;
+use tracing::subscriber::GlobalDefaultError;
+use tracing::subscriber::SubscriberError;
 use tracing::subscriber::SubscriberResult;
 use tracing::subscriber::set_global_default;
 use tracing::subscriber::with_default;
@@ -26,9 +29,26 @@ use tracing::subscriber::with_default;
 /// Subscriber matrix used by a benchmark group.
 pub trait BenchmarkMatrix {
   /// Runs one benchmark body across this matrix's subscriber configurations.
-  fn bench<I>(&self, group: &mut BenchmarkGroup<'_, WallTime>, iter: I)
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if a benchmark subscriber cannot be registered as a dispatcher.
+  fn bench<I>(&self, group: &mut BenchmarkGroup<'_, WallTime>, iter: I) -> Result<(), SubscriberError>
   where
     I: FnMut(&mut Bencher<'_, WallTime>);
+
+  /// Runs one benchmark body as the group `name`, with Criterion configured from the command
+  /// line.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if a benchmark subscriber cannot be registered as a dispatcher.
+  fn run<I>(&self, name: &str, iter: I) -> Result<(), SubscriberError>
+  where
+    I: FnMut(&mut Bencher<'_, WallTime>),
+  {
+    run(|criterion| self.bench(&mut criterion.benchmark_group(name), iter))
+  }
 }
 
 /// Matrix for benchmarks that should visit recorded fields.
@@ -36,7 +56,7 @@ pub trait BenchmarkMatrix {
 pub struct Recording;
 
 impl BenchmarkMatrix for Recording {
-  fn bench<I>(&self, group: &mut BenchmarkGroup<'_, WallTime>, mut iter: I)
+  fn bench<I>(&self, group: &mut BenchmarkGroup<'_, WallTime>, mut iter: I) -> Result<(), SubscriberError>
   where
     I: FnMut(&mut Bencher<'_, WallTime>),
   {
@@ -44,17 +64,18 @@ impl BenchmarkMatrix for Recording {
 
     with_default(EnabledSubscriber, || {
       let _scoped_benchmark = group.bench_function("scoped", &mut iter);
-    });
+    })?;
 
     let subscriber = VisitingSubscriber::default();
     with_default(subscriber, || {
       let _scoped_recording_benchmark = group.bench_function("scoped_recording", &mut iter);
-    });
+    })?;
 
-    let _global_default_already_set = set_global_default(EnabledSubscriber).is_err();
+    install_global_default()?;
     let _logger_already_set = set_logger(&NOP_LOGGER).is_err();
     set_max_level(LevelFilter::Trace);
     let _global_benchmark = group.bench_function("global", &mut iter);
+    Ok(())
   }
 }
 
@@ -63,7 +84,7 @@ impl BenchmarkMatrix for Recording {
 pub struct Dispatches;
 
 impl BenchmarkMatrix for Dispatches {
-  fn bench<I>(&self, group: &mut BenchmarkGroup<'_, WallTime>, mut iter: I)
+  fn bench<I>(&self, group: &mut BenchmarkGroup<'_, WallTime>, mut iter: I) -> Result<(), SubscriberError>
   where
     I: FnMut(&mut Bencher<'_, WallTime>),
   {
@@ -71,12 +92,42 @@ impl BenchmarkMatrix for Dispatches {
 
     with_default(EnabledSubscriber, || {
       let _scoped_benchmark = group.bench_function("scoped", &mut iter);
-    });
+    })?;
 
-    let _global_default_already_set = set_global_default(EnabledSubscriber).is_err();
+    install_global_default()?;
     let _logger_already_set = set_logger(&NOP_LOGGER).is_err();
     set_max_level(LevelFilter::Trace);
     let _global_benchmark = group.bench_function("global", &mut iter);
+    Ok(())
+  }
+}
+
+/// Runs one benchmark entry point with Criterion configured from the command line.
+///
+/// # Errors
+///
+/// Returns the entry point's error if a benchmark subscriber cannot be registered as a
+/// dispatcher.
+#[allow(
+  clippy::single_call_fn,
+  reason = "owns the Criterion setup and summary that a matrix run and a hand-built benchmark group share"
+)]
+pub fn run(bench: impl FnOnce(&mut Criterion) -> Result<(), SubscriberError>) -> Result<(), SubscriberError> {
+  {
+    let mut criterion = Criterion::default().configure_from_args();
+    bench(&mut criterion)?;
+    criterion.final_summary();
+  };
+  Ok(())
+}
+
+/// Installs the enabled subscriber as the global default, unless one is installed already.
+///
+/// Every benchmark group in a process installs it, so an earlier installation is expected.
+fn install_global_default() -> Result<(), SubscriberError> {
+  match set_global_default(EnabledSubscriber) {
+    Ok(()) | Err(GlobalDefaultError::AlreadySet(_)) => Ok(()),
+    Err(GlobalDefaultError::Register(error)) => Err(error),
   }
 }
 

@@ -8,6 +8,16 @@ use tracing::Level;
 use tracing::subscriber::with_default;
 use tracing_attributes::instrument;
 use tracing_core::subscriber::SubscriberError;
+/// Native failures from these behavioral checks.
+#[derive(Debug, thiserror::Error)]
+enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
+  /// The mock expectations were not met.
+  #[error(transparent)]
+  Finished(#[from] ResultFailure<SubscriberError>),
+}
 use tracing_mock::*;
 
 #[instrument]
@@ -25,7 +35,7 @@ where
 }
 
 #[test]
-fn default_parent_test() -> Result<(), ResultFailure<SubscriberError>> {
+fn default_parent_test() -> Result<(), TestError> {
   let contextual_parent = expect::span().named("contextual_parent");
   let child = expect::span().named("with_default_parent");
 
@@ -50,14 +60,14 @@ fn default_parent_test() -> Result<(), ResultFailure<SubscriberError>> {
     runtime_contextual_parent.in_scope(|| {
       with_default_parent();
     });
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
 
 #[test]
-fn explicit_parent_test() -> Result<(), ResultFailure<SubscriberError>> {
+fn explicit_parent_test() -> Result<(), TestError> {
   let contextual_parent = expect::span().named("contextual_parent");
   let explicit_parent = expect::span().named("explicit_parent");
   let child = expect::span().named("with_explicit_parent");
@@ -80,7 +90,7 @@ fn explicit_parent_test() -> Result<(), ResultFailure<SubscriberError>> {
     runtime_contextual_parent.in_scope(|| {
       with_explicit_parent(&runtime_explicit_parent);
     });
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())

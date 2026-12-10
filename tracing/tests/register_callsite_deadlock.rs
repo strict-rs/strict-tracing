@@ -6,7 +6,7 @@ mod tests {
   use std::thread;
   use std::time::Duration;
 
-  use tracing_core::dispatcher;
+  use tracing::subscriber::GlobalDefaultError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
@@ -15,7 +15,7 @@ mod tests {
     Condition(#[from] strict_test_support::ConditionFailure),
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
-    ResultDispatcherSetGlobalDefaultError(#[from] strict_test_support::ResultFailure<dispatcher::SetGlobalDefaultError>),
+    ResultSubscriberGlobalDefaultError(#[from] strict_test_support::ResultFailure<GlobalDefaultError>),
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
     ResultRecvTimeoutError(#[from] strict_test_support::ResultFailure<mpsc::RecvTimeoutError>),

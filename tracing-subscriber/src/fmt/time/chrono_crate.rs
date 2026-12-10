@@ -1,14 +1,15 @@
 use alloc::fmt::Result as FmtResult;
-use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
+use core::fmt::Display;
+use core::fmt::Error as FmtError;
 use core::fmt::Write as _;
-use core::iter;
 
+use chrono::ClockError;
+use chrono::DateTime;
 use chrono::Local;
+use chrono::TimeZone;
 use chrono::Utc;
-use chrono::format::Fixed;
-use chrono::format::Item;
 
 use crate::fmt::format::Writer;
 use crate::fmt::time::FormatTime;
@@ -22,7 +23,7 @@ use crate::fmt::time::FormatTime;
 ///
 /// Formats the current [local time] using a [formatter] from the [`chrono`] crate.
 ///
-/// [local time]: chrono::Local::now()
+/// [local time]: chrono::Local::try_now()
 /// [formatter]: chrono::format
 #[cfg_attr(docsrs, doc(cfg(feature = "chrono")))]
 #[derive(Debug, Clone, Eq, PartialEq, Default)]
@@ -57,22 +58,13 @@ impl ChronoLocal {
 
 impl FormatTime for ChronoLocal {
   fn format_time(&self, writer: &mut Writer<'_>) -> FmtResult {
-    let timestamp = Local::now();
-    match *self.format.as_ref() {
-      ChronoFmtType::Rfc3339 => {
-        let rfc3339 = iter::once(Item::Fixed(Fixed::RFC3339));
-        write!(writer, "{}", timestamp.format_with_items(rfc3339))
-      }
-      ChronoFmtType::Custom(ref format_string) => {
-        write!(writer, "{}", timestamp.format(format_string))
-      }
-    }
+    self.format.write_reading(Local::try_now(), writer)
   }
 }
 
 /// Formats the current [UTC time] using a [formatter] from the [`chrono`] crate.
 ///
-/// [UTC time]: chrono::Utc::now()
+/// [UTC time]: chrono::Utc::try_now()
 /// [formatter]: chrono::format
 #[cfg_attr(docsrs, doc(cfg(feature = "chrono")))]
 #[derive(Debug, Clone, Eq, PartialEq, Default)]
@@ -107,11 +99,7 @@ impl ChronoUtc {
 
 impl FormatTime for ChronoUtc {
   fn format_time(&self, writer: &mut Writer<'_>) -> FmtResult {
-    let timestamp = Utc::now();
-    match *self.format.as_ref() {
-      ChronoFmtType::Rfc3339 => writer.write_str(&timestamp.to_rfc3339()),
-      ChronoFmtType::Custom(ref format_string) => writer.write_str(&format!("{}", timestamp.format(format_string))),
-    }
+    self.format.write_reading(Utc::try_now(), writer)
   }
 }
 
@@ -129,14 +117,40 @@ enum ChronoFmtType {
   Custom(String),
 }
 
+impl ChronoFmtType {
+  /// Writes one clock reading in this format.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`FmtError`] without writing a partial timestamp if the clock reading failed or the
+  /// custom format string is invalid, or if the writer rejects the timestamp.
+  fn write_reading<Zone>(&self, reading: Result<DateTime<Zone>, ClockError>, writer: &mut Writer<'_>) -> FmtResult
+  where
+    Zone: TimeZone,
+    Zone::Offset: Display,
+  {
+    let timestamp = reading.map_err(|_error| FmtError)?;
+    match *self {
+      Self::Rfc3339 => writer.write_str(&timestamp.to_rfc3339()),
+      Self::Custom(ref format_string) => write!(writer, "{}", timestamp.format_with_pattern(format_string)),
+    }
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use alloc::borrow::ToOwned as _;
+  use alloc::boxed::Box;
   use alloc::string::String;
-  use alloc::sync::Arc;
   use core::fmt;
 
+  use chrono::ClockError;
+  use chrono::DateTime;
+  use chrono::MappedLocalTime;
+  use chrono::Utc;
+  use strict_test_support::ComparisonFailure;
   use strict_test_support::ensure;
+  use strict_test_support::ensure_eq;
   use strict_test_support::ensure_ok;
 
   use crate::fmt::format::Writer;
@@ -156,13 +170,24 @@ mod tests {
   use super::ChronoLocal;
   use super::ChronoUtc;
 
+  /// Two formatting results, each with the text its writer received.
+  type Writes = [(fmt::Result, String); 2];
+  /// Complete observed and expected writes when a rejected timestamp was accepted or left text
+  /// behind.
+  type RejectedWrites = ComparisonFailure<Writes, Writes>;
+
+  /// Checks that both attempts returned a formatting error and left their writers empty.
+  fn ensure_rejected(observed: Writes, context: &'static str) -> Result<(), Box<RejectedWrites>> {
+    ensure_eq(observed, [(Err(fmt::Error), String::new()), (Err(fmt::Error), String::new())], context).map(drop).map_err(Box::new)
+  }
+
   /// Formats time with `timer` and checks the default output is a valid RFC 3339 timestamp.
   fn ensure_default_rfc3339<T: FormatTime>(timer: &T, write_message: &'static str, rfc_message: &'static str) -> Result<(), TestError> {
     let mut buf = String::new();
     let mut dst: Writer<'_> = Writer::new(&mut buf);
     // e.g. `buf` contains "2023-08-18T19:05:08.662499+00:00"
     ensure_ok(timer.format_time(&mut dst), write_message)?;
-    ensure(chrono::DateTime::parse_from_rfc3339(&buf).is_ok(), rfc_message)
+    ensure(DateTime::parse_from_rfc3339(&buf).is_ok(), rfc_message)
       .map(drop)
       .map_err(TestError::from)
   }
@@ -192,11 +217,8 @@ mod tests {
 
   #[test]
   fn test_chrono_format_time_utc_custom() -> Result<(), TestError> {
-    let fmt = ChronoUtc {
-      format: Arc::new(ChronoFmtType::Custom("%a %b %e %T %Y".to_owned())),
-    };
     ensure_custom_format(
-      &fmt,
+      &ChronoUtc::new("%a %b %e %T %Y".to_owned()),
       "custom UTC chrono formatter writes time",
       "custom UTC chrono formatter emits configured format",
     )
@@ -213,13 +235,37 @@ mod tests {
 
   #[test]
   fn test_chrono_format_time_local_custom() -> Result<(), TestError> {
-    let fmt = ChronoLocal {
-      format: Arc::new(ChronoFmtType::Custom("%a %b %e %T %Y".to_owned())),
-    };
     ensure_custom_format(
-      &fmt,
+      &ChronoLocal::new("%a %b %e %T %Y".to_owned()),
       "custom local chrono formatter writes time",
       "custom local chrono formatter emits configured format",
+    )
+  }
+
+  #[test]
+  fn failed_clock_reading_returns_an_error_and_writes_nothing() -> Result<(), Box<RejectedWrites>> {
+    let rejected = [ChronoFmtType::Rfc3339, ChronoFmtType::Custom("%Y".to_owned())].map(|format| {
+      let mut buf = String::new();
+      let reading: Result<DateTime<Utc>, ClockError> = Err(ClockError::LocalOffset {
+        utc:     DateTime::UNIX_EPOCH,
+        offsets: MappedLocalTime::None,
+      });
+      let outcome = format.write_reading(reading, &mut Writer::new(&mut buf));
+      (outcome, buf)
+    });
+    ensure_rejected(rejected, "an unavailable clock is a formatting error with no partial timestamp")
+  }
+
+  #[test]
+  fn invalid_custom_format_returns_an_error_and_writes_nothing() -> Result<(), Box<RejectedWrites>> {
+    let invalid = "%Y %".to_owned();
+    let mut utc = String::new();
+    let mut local = String::new();
+    let utc_outcome = ChronoUtc::new(invalid.clone()).format_time(&mut Writer::new(&mut utc));
+    let local_outcome = ChronoLocal::new(invalid).format_time(&mut Writer::new(&mut local));
+    ensure_rejected(
+      [(utc_outcome, utc), (local_outcome, local)],
+      "an invalid format string is a formatting error with no partial timestamp",
     )
   }
 }

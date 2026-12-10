@@ -1264,9 +1264,13 @@ mod test {
   use crate::fmt::format::Format;
   use crate::fmt::test::MockMakeWriter;
   use crate::fmt::test::MockWriter;
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -1329,7 +1333,7 @@ mod test {
 
   /// Installs a time-free fmt subscriber writing through `make_writer`, returning the default
   /// guard.
-  fn install_writer<W>(make_writer: W) -> subscriber::DefaultGuard
+  fn install_writer<W>(make_writer: W) -> Result<subscriber::DefaultGuard, SubscriberError>
   where
     W: for<'writer> MakeWriter<'writer> + Send + Sync + 'static,
   {
@@ -1349,7 +1353,7 @@ mod test {
   where
     T: for<'writer> MakeWriter<'writer> + Send + Sync + 'static,
   {
-    let _guard = install_writer(make_writer);
+    let _guard = install_writer(make_writer)?;
     error!("{}", msg);
 
     let expected = format!("ERROR {}: {}\n", module_path!(), msg);
@@ -1408,7 +1412,7 @@ mod test {
       .and(warn.with_max_level(Level::WARN))
       .and(err.with_max_level(Level::ERROR));
 
-    let _guard = install_writer(make_writer);
+    let _guard = install_writer(make_writer)?;
 
     trace!("trace");
     debug!("debug");
@@ -1447,7 +1451,7 @@ mod test {
       }
     };
     let make_writer = optional_writer.or_else(or_else);
-    let _guard = install_writer(make_writer);
+    let _guard = install_writer(make_writer)?;
     info!("hello");
     info!("world");
     info!("goodbye");
@@ -1469,7 +1473,7 @@ mod test {
         .or_else(info.with_max_level(Level::INFO).or_else(debug.with_max_level(Level::DEBUG))),
     );
 
-    let _guard = install_writer(make_writer);
+    let _guard = install_writer(make_writer)?;
 
     trace!("trace");
     debug!("debug");
@@ -1494,7 +1498,7 @@ mod test {
     let lines = &[(Level::INFO, "hello"), (Level::INFO, "world")];
 
     let make_writer = first.and(second);
-    let _guard = install_writer(make_writer);
+    let _guard = install_writer(make_writer)?;
     info!("hello");
     info!("world");
 

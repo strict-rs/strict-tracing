@@ -2,6 +2,9 @@ use tracing_core::subscriber::SubscriberError;
 /// Native failures from these behavioral checks.
 #[derive(Debug, thiserror::Error)]
 enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
   /// A boolean expectation failed.
   #[error(transparent)]
   Condition(#[from] strict_test_support::ConditionFailure),
@@ -35,7 +38,7 @@ fn option_some() -> Result<(), TestError> {
   let (raw_layer, handle) = layer::mock().only().run_with_handle();
   let filtered_layer = raw_layer.with_filter(Some(filter::dynamic_filter_fn(|_, _| false)));
 
-  let _guard = set_default(tracing_subscriber::registry().with(filtered_layer));
+  let _guard = set_default(tracing_subscriber::registry().with(filtered_layer))?;
 
   for input in 0..2 {
     tracing::info!(input);
@@ -54,7 +57,7 @@ fn option_none() -> Result<(), TestError> {
     .run_with_handle();
   let filtered_layer = raw_layer.with_filter(None::<filter::DynFilterFn<_>>);
 
-  let _guard = set_default(tracing_subscriber::registry().with(filtered_layer));
+  let _guard = set_default(tracing_subscriber::registry().with(filtered_layer))?;
 
   for input in 0..2 {
     tracing::info!(input);
@@ -71,7 +74,7 @@ fn option_mixed() -> Result<(), TestError> {
     .with_filter(filter::dynamic_filter_fn(|meta, _ctx| meta.target() == "interesting"))
     .with_filter(None::<filter::DynFilterFn<_>>);
 
-  let _guard = set_default(tracing_subscriber::registry().with(filtered_layer));
+  let _guard = set_default(tracing_subscriber::registry().with(filtered_layer))?;
 
   tracing::info!(target: "interesting", x="foo");
   tracing::info!(target: "boring", x="bar");
@@ -105,7 +108,7 @@ fn none_max_level_hint() -> Result<(), TestError> {
   let subscriber = tracing_subscriber::registry().with(filtered_none_layer).with(filtered_fn_layer);
   ensure_hint(&subscriber, None, "None filter upgrades the sibling filter hint")?;
 
-  let _guard = set_default(subscriber);
+  let _guard = set_default(subscriber)?;
   tracing::info!(target: "interesting", x="foo");
   tracing::debug!(target: "sometimes_interesting", x="bar");
 
@@ -144,7 +147,7 @@ fn some_max_level_hint() -> Result<(), TestError> {
   let subscriber = tracing_subscriber::registry().with(filtered_some_layer).with(filtered_fn_layer);
   ensure_hint(&subscriber, Some(LevelFilter::DEBUG), "Some filter upgrades sibling filter hint")?;
 
-  let _guard = set_default(subscriber);
+  let _guard = set_default(subscriber)?;
   tracing::info!(target: "interesting", x="foo");
   tracing::debug!(target: "sometimes_interesting", x="bar");
 

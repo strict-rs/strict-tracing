@@ -25,6 +25,9 @@ use tracing_core::subscriber::SubscriberError;
 /// Native failures from these behavioral checks.
 #[derive(Debug, thiserror::Error)]
 enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
   /// A boolean expectation failed.
   #[error(transparent)]
   Condition(#[from] strict_test_support::ConditionFailure),
@@ -73,7 +76,7 @@ mod tests {
       .with(trace_layer.with_filter(LevelFilter::TRACE))
       .with(debug_layer.with_filter(LevelFilter::DEBUG))
       .with(info_layer.with_filter(LevelFilter::INFO));
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     tracing::trace!("hello trace");
     tracing::debug!("hello debug");
@@ -109,7 +112,7 @@ mod tests {
       .with(trace_layer.with_filter(LevelFilter::TRACE))
       .with(debug_layer.with_filter(LevelFilter::DEBUG))
       .with(info_layer.with_filter(LevelFilter::INFO));
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     tracing::trace_span!("hello trace");
     tracing::debug_span!("hello debug");
@@ -131,7 +134,7 @@ mod tests {
       .run_with_handle();
 
     let subscriber = tracing_subscriber::registry().with(expect).with(LevelFilter::INFO);
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     tracing::trace!("hello trace");
     tracing::debug!("hello debug");
@@ -161,7 +164,7 @@ mod tests {
         meta.level() <= &Level::WARN
       })))
       .with(LevelFilter::INFO);
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     tracing::trace!("hello trace");
     tracing::debug!("hello debug");
@@ -190,7 +193,7 @@ mod tests {
     let subscriber = tracing_subscriber::registry()
       .with(expect.with_filter(LevelFilter::DEBUG))
       .with(LevelFilter::INFO);
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     tracing::trace!("hello trace");
     tracing::debug!("hello debug");
@@ -224,7 +227,7 @@ mod tests {
       .with(all)
       .with(foo.with_filter(filter::filter_fn(|meta| meta.target().starts_with("foo"))))
       .with(bar.with_filter(filter::filter_fn(|meta| meta.target().starts_with("bar"))));
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     tracing::trace!(target: "foo", "hello foo");
     tracing::trace!(target: "bar", "hello bar");

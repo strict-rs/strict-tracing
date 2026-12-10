@@ -3,9 +3,13 @@
 #[cfg(test)]
 mod tests {
 
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -25,7 +29,7 @@ mod tests {
   #[test]
   fn global_dispatch() -> Result<(), TestError> {
     ensure_ok(
-      set_global_default(Dispatch::new(NoOpSubscriber::<Primary>::new())),
+      set_global_default(Dispatch::new(NoOpSubscriber::<Primary>::new())?),
       "global dispatch set failed",
     )?;
     get_default(|current| {
@@ -35,7 +39,7 @@ mod tests {
     })?;
 
     #[cfg(feature = "std")]
-    with_default(&Dispatch::new(NoOpSubscriber::<Secondary>::new()), || {
+    with_default(&Dispatch::new(NoOpSubscriber::<Secondary>::new())?, || {
       get_default(|current| {
         ensure(
           current.is::<NoOpSubscriber<Secondary>>(),
@@ -53,7 +57,7 @@ mod tests {
     })?;
 
     ensure(
-      set_global_default(Dispatch::new(NoOpSubscriber::<Primary>::new())).is_err(),
+      set_global_default(Dispatch::new(NoOpSubscriber::<Primary>::new())?).is_err(),
       "double global dispatch set must fail",
     )
     .map(drop)

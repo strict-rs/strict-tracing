@@ -36,16 +36,16 @@
 //! # Examples
 //!
 //! ``` rust
-//! # fn docs() {
+//! # fn docs() -> Result<(), tracing::subscriber::SubscriberError> {
 //! let (non_blocking, _guard) = tracing_appender::non_blocking(std::io::stdout());
 //! let subscriber = tracing_subscriber::fmt().with_writer(non_blocking);
 //! tracing::subscriber::with_default(subscriber.finish(), || {
 //!   tracing::event!(tracing::Level::INFO, "Hello");
-//! });
+//! })?;
+//! # Ok(())
 //! # }
 //! ```
 /// Background worker implementation for non-blocking writers.
-#[path = "worker.rs"]
 mod worker;
 
 use std::io;
@@ -116,14 +116,15 @@ impl WorkerSpawnError {
 /// # Examples
 ///
 /// ``` rust
-/// # fn doc() {
+/// # fn doc() -> Result<(), tracing::subscriber::SubscriberError> {
 /// let (non_blocking, _guard) = tracing_appender::non_blocking(std::io::stdout());
 /// let subscriber = tracing_subscriber::fmt().with_writer(non_blocking);
 /// tracing::subscriber::with_default(subscriber.finish(), || {
 ///   // Emit some tracing events within context of the non_blocking `_guard` and tracing subscriber
 ///   tracing::event!(tracing::Level::INFO, "Hello");
-/// });
+/// })?;
 /// // Exiting the context of `main` will drop the `_guard` and any remaining logs should get flushed
+/// # Ok(())
 /// # }
 /// ```
 #[must_use]
@@ -457,9 +458,14 @@ mod test {
   use std::thread;
   use std::thread::JoinHandle;
   use std::time::Duration;
+
+  use tracing::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A worker panicked; preserve the native join payload.
     #[error("{context}: {payload:?}")]
     Thread {
@@ -656,7 +662,7 @@ mod test {
       let writer = NonBlocking::clone(&non_blocking);
       join_handles.push(thread::spawn(move || {
         let subscriber = tracing_subscriber::fmt().with_writer(writer);
-        subscriber::with_default(subscriber.finish(), || tracing::event!(tracing::Level::INFO, "Hello"));
+        subscriber::with_default(subscriber.finish(), || tracing::event!(tracing::Level::INFO, "Hello"))?;
         Ok(())
       }));
     }

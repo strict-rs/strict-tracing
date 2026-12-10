@@ -44,6 +44,8 @@ use std::sync::atomic::AtomicI64;
 use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
+use parking_lot::RwLock;
+use parking_lot::RwLockReadGuard;
 use time::Date;
 use time::Duration;
 use time::OffsetDateTime;
@@ -51,9 +53,6 @@ use time::PrimitiveDateTime;
 use time::Time;
 use time::format_description;
 use tracing_subscriber::fmt::writer::MakeWriter;
-
-use crate::sync::RwLock;
-use crate::sync::RwLockReadGuard;
 
 /// Builder-based rolling appender configuration.
 mod builder;
@@ -370,7 +369,7 @@ impl Debug for RollingFileAppender {
 ///
 /// tracing::subscriber::with_default(subscriber.finish(), || {
 ///   tracing::event!(tracing::Level::INFO, "Hello");
-/// });
+/// })?;
 /// # Ok(())
 /// # }
 /// ```
@@ -405,7 +404,7 @@ pub fn minutely(directory: impl AsRef<Path>, file_name_prefix: impl AsRef<Path>)
 ///
 /// tracing::subscriber::with_default(subscriber.finish(), || {
 ///   tracing::event!(tracing::Level::INFO, "Hello");
-/// });
+/// })?;
 /// # Ok(())
 /// # }
 /// ```
@@ -441,7 +440,7 @@ pub fn hourly(directory: impl AsRef<Path>, file_name_prefix: impl AsRef<Path>) -
 ///
 /// tracing::subscriber::with_default(subscriber.finish(), || {
 ///   tracing::event!(tracing::Level::INFO, "Hello");
-/// });
+/// })?;
 /// # Ok(())
 /// # }
 /// ```
@@ -477,7 +476,7 @@ pub fn daily(directory: impl AsRef<Path>, file_name_prefix: impl AsRef<Path>) ->
 ///
 /// tracing::subscriber::with_default(subscriber.finish(), || {
 ///   tracing::event!(tracing::Level::INFO, "Hello");
-/// });
+/// })?;
 /// # Ok(())
 /// # }
 /// ```
@@ -511,7 +510,7 @@ pub fn weekly(directory: impl AsRef<Path>, file_name_prefix: impl AsRef<Path>) -
 ///
 /// tracing::subscriber::with_default(subscriber.finish(), || {
 ///   tracing::event!(tracing::Level::INFO, "Hello");
-/// });
+/// })?;
 /// # Ok(())
 /// # }
 /// ```
@@ -965,9 +964,13 @@ mod test {
 
   use parking_lot::Mutex;
   use time::error;
+  use tracing::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A conflicting latest directory unexpectedly produced a writer.
     #[error("latest symlink replacement accepted a directory: {0:?}")]
     UnexpectedWriter(File),
@@ -1503,7 +1506,7 @@ mod test {
       .with_max_level(LevelFilter::TRACE)
       .with_writer(appender)
       .finish();
-    Ok((clock, set_default(subscriber)))
+    Ok((clock, set_default(subscriber)?))
   }
 
   /// Verifies `MakeWriter` rolls files as the clock crosses an hourly boundary.

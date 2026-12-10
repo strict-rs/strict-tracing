@@ -8,6 +8,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -55,7 +58,7 @@ mod tests {
     let (inner_layer_1, inner_handle_1) = named("inner0").on_register_dispatch().run_with_handle();
 
     let subscriber = tracing_subscriber::registry().with(vec![inner_layer_0, inner_layer_1]);
-    with_default(subscriber, || {});
+    with_default(subscriber, || {})?;
 
     ensure_ok(inner_handle_0.finished(), "mock expectations should finish")?;
     ensure_ok(inner_handle_1.finished(), "mock expectations should finish")?;

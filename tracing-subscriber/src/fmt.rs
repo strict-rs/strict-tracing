@@ -16,7 +16,7 @@
 //! tracing-subscriber = "0.3"
 //! ```
 //!
-//! *Compiler support: [requires `rustc` 1.96+][msrv]*
+//! *Compiler support: [requires `rustc` 1.100+][msrv]*
 //!
 //! [msrv]: super#supported-rust-versions
 //!
@@ -190,10 +190,13 @@ use core::any::TypeId;
 use std::error::Error;
 use std::io;
 
+use tracing_core::Dispatch;
 use tracing_core::Event;
 use tracing_core::Metadata;
+use tracing_core::dispatcher::TryIntoDispatch;
 use tracing_core::span;
 use tracing_core::subscriber::Interest;
+use tracing_core::subscriber::SubscriberError;
 use tracing_core::subscriber::SubscriberResult;
 
 /// Formatting layer internals.
@@ -225,7 +228,7 @@ pub use self::writer::TestWriter;
 use crate::filter::EnvFilter;
 use crate::filter::LevelFilter;
 use crate::layer;
-use crate::layer::Layer as _;
+use crate::layer::Observer as _;
 use crate::registry::LookupSpan;
 use crate::registry::Registry;
 #[cfg(feature = "env-filter")]
@@ -248,7 +251,7 @@ pub struct Subscriber<N = format::DefaultFields, E = format::Format<format::Full
 /// This type only logs formatted events; it does not perform any filtering.
 #[cfg_attr(docsrs, doc(cfg(all(feature = "fmt", feature = "std"))))]
 pub type Formatter<N = format::DefaultFields, E = format::Format<format::Full>, W = fn() -> io::Stdout> =
-  layer::Layered<Layer<Registry, N, E, W>, Registry>;
+  layer::Layered<layer::ObserverLayer<Layer<Registry, N, E, W>, Registry>, Registry>;
 
 /// Configures and constructs `Subscriber`s.
 #[cfg_attr(docsrs, doc(cfg(all(feature = "fmt", feature = "std"))))]
@@ -319,7 +322,8 @@ pub struct SubscriberBuilder<N = format::DefaultFields, E = format::Format<forma
 /// tracing::subscriber::with_default(subscriber, || {
 ///   // the subscriber will only be set as the default
 ///   // inside this closure...
-/// })
+/// })?;
+/// # Ok::<(), tracing::subscriber::SubscriberError>(())
 /// ```
 ///
 /// [formatting subscriber]: Subscriber
@@ -390,8 +394,13 @@ where
   F: layer::Layer<Formatter<N, E, W>> + 'static,
   W: for<'writer> MakeWriter<'writer> + 'static,
   layer::Layered<F, Formatter<N, E, W>>: tracing_core::Subscriber,
-  Layer<Registry, N, E, W>: layer::Layer<Registry>,
+  Layer<Registry, N, E, W>: layer::Observer<Registry>,
 {
+  #[inline]
+  fn on_register_dispatch(&self, subscriber: &Dispatch) -> SubscriberResult {
+    self.inner.on_register_dispatch(subscriber)
+  }
+
   #[inline]
   fn register_callsite(&self, meta: &'static Metadata<'static>) -> SubscriberResult<Interest> {
     self.inner.register_callsite(meta)
@@ -496,7 +505,7 @@ where
   E: FormatEvent<Registry, N> + 'static,
   W: for<'writer> MakeWriter<'writer> + 'static,
   F: layer::Layer<Formatter<N, E, W>> + Send + Sync + 'static,
-  Layer<Registry, N, E, W>: layer::Layer<Registry> + Send + Sync + 'static,
+  Layer<Registry, N, E, W>: layer::Observer<Registry> + Send + Sync + 'static,
 {
   /// Finish the builder, returning a new `FmtSubscriber`.
   pub fn finish(self) -> Subscriber<N, E, F, W> {
@@ -524,16 +533,18 @@ where
   }
 }
 
-impl<N, E, F, W> From<SubscriberBuilder<N, E, F, W>> for tracing_core::Dispatch
+impl<N, E, F, W> TryIntoDispatch for SubscriberBuilder<N, E, F, W>
 where
   N: for<'writer> FormatFields<'writer> + 'static,
   E: FormatEvent<Registry, N> + 'static,
   W: for<'writer> MakeWriter<'writer> + 'static,
   F: layer::Layer<Formatter<N, E, W>> + Send + Sync + 'static,
-  Layer<Registry, N, E, W>: layer::Layer<Registry> + Send + Sync + 'static,
+  Layer<Registry, N, E, W>: layer::Observer<Registry> + Send + Sync + 'static,
 {
-  fn from(builder: SubscriberBuilder<N, E, F, W>) -> Self {
-    Self::new(builder.finish())
+  type Error = SubscriberError;
+
+  fn try_into_dispatch(self) -> Result<Dispatch, SubscriberError> {
+    Dispatch::new(self.finish())
   }
 }
 
@@ -1042,7 +1053,8 @@ impl<N, E, F, W> SubscriberBuilder<N, E, F, W> {
   /// use tracing::subscriber;
   /// use tracing_subscriber::fmt;
   ///
-  /// subscriber::set_default(fmt().with_test_writer().finish());
+  /// subscriber::set_default(fmt().with_test_writer().finish())?;
+  /// # Ok::<(), tracing::subscriber::SubscriberError>(())
   /// ```
   ///
   /// [capturing]:
@@ -1213,6 +1225,19 @@ mod test {
   use parking_lot::Mutex;
   use parking_lot::MutexGuard;
   use strict_test_support::ConditionFailure;
+  use tracing_core::subscriber::SubscriberError;
+
+  /// Native failures from these behavioral checks.
+  #[derive(Debug, thiserror::Error)]
+  enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
+    /// A boolean expectation failed.
+    #[error(transparent)]
+    Condition(#[from] ConditionFailure),
+  }
+
   use strict_test_support::ensure;
   use tracing_core::dispatcher::Dispatch;
 
@@ -1287,31 +1312,32 @@ mod test {
   }
 
   #[test]
-  fn impls() {
+  fn impls() -> Result<(), TestError> {
     let uptime_format = Format::default().with_timer(time::Uptime::default());
     let uptime_subscriber = Subscriber::builder().event_format(uptime_format).finish();
-    let _uptime_dispatch = Dispatch::new(uptime_subscriber);
+    let _uptime_dispatch = Dispatch::new(uptime_subscriber)?;
 
     let default_format = Format::default();
     let default_subscriber = Subscriber::builder().event_format(default_format).finish();
-    let _default_dispatch = Dispatch::new(default_subscriber);
+    let _default_dispatch = Dispatch::new(default_subscriber)?;
 
     let compact_format = Format::default().compact();
     let compact_subscriber = Subscriber::builder().event_format(compact_format).finish();
-    let _compact_dispatch = Dispatch::new(compact_subscriber);
+    let _compact_dispatch = Dispatch::new(compact_subscriber)?;
+    Ok(())
   }
 
   #[test]
-  fn subscriber_downcasts() -> Result<(), ConditionFailure> {
+  fn subscriber_downcasts() -> Result<(), TestError> {
     let subscriber = Subscriber::builder().finish();
-    let dispatch = Dispatch::new(subscriber);
-    ensure(dispatch.downcast_ref::<Subscriber>().is_some(), "dispatch downcasts to subscriber").map(drop)
+    let dispatch = Dispatch::new(subscriber)?;
+    ensure(dispatch.downcast_ref::<Subscriber>().is_some(), "dispatch downcasts to subscriber").map(drop).map_err(TestError::from)
   }
 
   #[test]
-  fn subscriber_downcasts_to_parts() -> Result<(), ConditionFailure> {
+  fn subscriber_downcasts_to_parts() -> Result<(), TestError> {
     let subscriber = Subscriber::new();
-    let dispatch = Dispatch::new(subscriber);
+    let dispatch = Dispatch::new(subscriber)?;
     ensure(
       dispatch.downcast_ref::<format::DefaultFields>().is_some(),
       "dispatch downcasts to default fields",
@@ -1322,7 +1348,7 @@ mod test {
       "dispatch downcasts to level filter",
     )
     .map(drop)?;
-    ensure(dispatch.downcast_ref::<Format>().is_some(), "dispatch downcasts to format").map(drop)
+    ensure(dispatch.downcast_ref::<Format>().is_some(), "dispatch downcasts to format").map(drop).map_err(TestError::from)
   }
 
   #[test]

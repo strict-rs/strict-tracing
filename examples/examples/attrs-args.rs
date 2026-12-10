@@ -3,6 +3,7 @@
 
 use tracing::debug;
 use tracing::info;
+use tracing::subscriber::SubscriberError;
 use tracing::subscriber::with_default;
 use tracing_attributes::instrument;
 
@@ -38,12 +39,12 @@ fn fibonacci_seq(to: u64) -> Vec<u64> {
   sequence
 }
 
-fn main() {
+fn main() -> Result<(), SubscriberError> {
   let subscriber = tracing_subscriber::fmt().with_env_filter("attrs_args=trace").finish();
 
   with_default(subscriber, || {
     let n = 5;
     let sequence = fibonacci_seq(n);
     info!("The first {} fibonacci numbers are {:?}", n, sequence);
-  });
+  })
 }

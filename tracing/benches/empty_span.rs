@@ -3,35 +3,34 @@
 use std::hint::black_box;
 use std::sync::Arc;
 
-use criterion::Criterion;
-use criterion::criterion_group;
-use criterion::criterion_main;
 use tracing::span::Span;
+use tracing::subscriber::SubscriberError;
 
 pub mod shared;
 use shared::BenchmarkMatrix as _;
 
 /// Benchmarks constructing disabled spans and an equivalent local structure.
-#[allow(
-  clippy::single_call_fn,
-  reason = "Criterion invokes this benchmark entrypoint through criterion_group"
-)]
-fn bench(criterion: &mut Criterion) {
-  let mut group = criterion.benchmark_group("empty_span");
-  shared::Dispatches.bench(&mut group, |bencher| {
-    bencher.iter(|| {
-      let span = Span::none();
-      let _value = black_box(&span);
+fn main() -> Result<(), SubscriberError> {
+  shared::run(|criterion| {
+    let mut group = criterion.benchmark_group("empty_span");
+    shared::Dispatches.bench(&mut group, |bencher| {
+      bencher.iter(|| {
+        let span = Span::none();
+        let _value = black_box(&span);
+      });
+    })?;
+    let _baseline_struct_benchmark = group.bench_function("baseline_struct", |bencher| {
+      bencher.iter(|| {
+        let span = FakeEmptySpan {
+          inner: None, meta: None
+        };
+        let _value = black_box(&span);
+      });
     });
-  });
-  let _baseline_struct_benchmark = group.bench_function("baseline_struct", |bencher| {
-    bencher.iter(|| {
-      let span = FakeEmptySpan {
-        inner: None, meta: None
-      };
-      let _value = black_box(&span);
-    });
-  });
+    // Dropping the group ends it and writes its report.
+    drop(group);
+    Ok(())
+  })
 }
 
 /// Local structure matching the shape of a disabled span.
@@ -49,6 +48,3 @@ impl Drop for FakeEmptySpan {
     let _meta = black_box(&self.meta);
   }
 }
-
-criterion_group!(benches, bench);
-criterion_main!(benches);

@@ -19,6 +19,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -318,7 +321,7 @@ mod tests {
       )?;
       let _span = constructor(&request);
       Ok(())
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), context).map_err(TestError::from)
   }
@@ -390,7 +393,7 @@ mod tests {
       ensure_eq(String::from(response), String::from("alpha"), "request service returns the request")
         .map(drop)
         .map_err(TestError::from)
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "mock expectations should finish").map_err(TestError::from)
   }
@@ -473,7 +476,7 @@ mod tests {
       )
       .map(drop)
       .map_err(TestError::from)
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "mock expectations should finish").map_err(TestError::from)
   }
@@ -505,7 +508,7 @@ mod tests {
       )
       .map(drop)
       .map_err(TestError::from)
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "mock expectations should finish").map_err(TestError::from)
   }
@@ -557,7 +560,7 @@ mod tests {
       )
       .map(drop)
       .map_err(TestError::from)
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "mock expectations should finish").map_err(TestError::from)
   }
@@ -590,7 +593,7 @@ mod tests {
       ensure_eq(String::from(response), String::from("eta"), "layered service returns the request")
         .map(drop)
         .map_err(TestError::from)
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "mock expectations should finish").map_err(TestError::from)
   }
@@ -628,7 +631,7 @@ mod tests {
       )
       .map(drop)
       .map_err(TestError::from)
-    })?;
+    })??;
     ensure_ok(handle.finished(), "mock expectations should finish")?;
 
     let get_span = |request: &&'static str| tracing::span!(Level::INFO, "request", request = *request);
@@ -707,7 +710,7 @@ mod tests {
       )
       .map(drop)
       .map_err(TestError::from)
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "mock expectations should finish").map_err(TestError::from)
   }
@@ -850,7 +853,7 @@ mod tests {
       )
       .map(drop)
       .map_err(TestError::from)
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "mock expectations should finish").map_err(TestError::from)
   }
@@ -879,7 +882,7 @@ mod tests {
       ensure_ready::<_, &'static str>(&mut make_service)?;
       let _service = ensure_ok(block_on(make_service.call("layer-target")), "service make-layer returns service")?;
       Ok(())
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "mock expectations should finish").map_err(TestError::from)
   }

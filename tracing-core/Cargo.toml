@@ -62,7 +62,7 @@ rustc-args = ["--cfg", "tracing_unstable"]
 
 # cargo-udeps runs with default features, where `std` is enabled; every `spin::`
 # use in this crate is gated `#[cfg(not(feature = "std"))]` (the no-std path:
-# `sync.rs` Mutex/MutexGuard, `lib.rs` Once, `dispatcher.rs` GLOBAL_DISPATCH),
+# `callsite/sync.rs` Mutex/MutexGuard, `lib.rs` Once, `dispatcher.rs` GLOBAL_DISPATCH),
 # so that run never compiles the spin code and reports `spin` as unused.
 [package.metadata.cargo-udeps.ignore]
 normal = ["spin"]

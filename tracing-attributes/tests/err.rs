@@ -9,6 +9,9 @@ use tracing_subscriber::filter;
 /// Native failures from these behavioral checks.
 #[derive(Debug, thiserror::Error)]
 enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
   /// A boolean expectation failed.
   #[error(transparent)]
   Condition(#[from] strict_test_support::ConditionFailure),
@@ -59,7 +62,7 @@ fn test_suspicious_else() -> Result<(), TestError> {
     .close_span(span)
     .only()
     .run_with_handle();
-  let _result = with_default(subscriber, || err_suspicious_else().ok());
+  let _result = with_default(subscriber, || err_suspicious_else().ok())?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
@@ -75,7 +78,7 @@ fn test() -> Result<(), TestError> {
     .close_span(span)
     .only()
     .run_with_handle();
-  let _result = with_default(subscriber, || err().ok());
+  let _result = with_default(subscriber, || err().ok())?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
@@ -101,7 +104,7 @@ fn test_early_return() -> Result<(), TestError> {
     .close_span(span)
     .only()
     .run_with_handle();
-  let _result = with_default(subscriber, || err_early_return().ok());
+  let _result = with_default(subscriber, || err_early_return().ok())?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
@@ -140,7 +143,7 @@ fn test_async() -> Result<(), TestError> {
     .run_with_handle();
   with_default(subscriber, || {
     let _result = block_on_future(async { err_async(2).await }).ok();
-  });
+  })?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
@@ -166,7 +169,7 @@ fn test_mut() -> Result<(), TestError> {
     .close_span(span)
     .only()
     .run_with_handle();
-  let _result = with_default(subscriber, || err_mut(&mut 0).ok());
+  let _result = with_default(subscriber, || err_mut(&mut 0).ok())?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
@@ -206,7 +209,7 @@ fn test_mut_async() -> Result<(), TestError> {
     .run_with_handle();
   with_default(subscriber, || {
     let _result = block_on_future(async { err_mut_async(2, &mut 0).await }).ok();
-  });
+  })?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
@@ -240,7 +243,7 @@ fn impl_trait_return_type() -> Result<(), TestError> {
       // nop
     }
     Ok(())
-  })?;
+  })??;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -278,7 +281,7 @@ fn test_err_dbg() -> Result<(), TestError> {
     .close_span(span)
     .only()
     .run_with_handle();
-  let _result = with_default(subscriber, || err_dbg().ok());
+  let _result = with_default(subscriber, || err_dbg().ok())?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
@@ -303,7 +306,7 @@ fn test_err_display_default() -> Result<(), TestError> {
     .close_span(span)
     .only()
     .run_with_handle();
-  let _result = with_default(subscriber, || err().ok());
+  let _result = with_default(subscriber, || err().ok())?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
@@ -331,7 +334,7 @@ fn test_err_custom_target() -> Result<(), TestError> {
       let _enter = error_span.enter();
       tracing::error!(target: "my_target", "This should display");
     }
-  });
+  })?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
@@ -356,7 +359,7 @@ fn test_err_info() -> Result<(), TestError> {
     .close_span(span)
     .only()
     .run_with_handle();
-  let _result = with_default(subscriber, || err_info().ok());
+  let _result = with_default(subscriber, || err_info().ok())?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
@@ -393,7 +396,7 @@ fn test_err_dbg_info() -> Result<(), TestError> {
     .close_span(span)
     .only()
     .run_with_handle();
-  let _result = with_default(subscriber, || err_dbg_info().ok());
+  let _result = with_default(subscriber, || err_dbg_info().ok())?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
@@ -418,7 +421,7 @@ fn test_err_warn_info() -> Result<(), TestError> {
     .close_span(span)
     .only()
     .run_with_handle();
-  let _result = with_default(subscriber, || err_warn_info().ok());
+  let _result = with_default(subscriber, || err_warn_info().ok())?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }

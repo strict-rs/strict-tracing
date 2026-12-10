@@ -5,8 +5,10 @@
 //! callsite-registration regression tests in the wider workspace. It is **not**
 //! part of the product API; enable `test-util` from `dev-dependencies` only.
 //!
-//! Two fixtures live here:
+//! Three fixtures live here:
 //!
+//! * [`FailingSubscriber`] — a [`Subscriber`] that returns an error from the operations it was told
+//!   to fail, for tests of what happens to a subscriber error.
 //! * [`CallsiteTrackingSubscriber`] — a lightweight [`Subscriber`] that counts every
 //!   `register_callsite` notification it receives, remembers the callsite it registered most
 //!   recently, and flags events that arrive on a callsite other than that one. Every other
@@ -28,6 +30,8 @@
 //! #     Condition(#[from] strict_test_support::ConditionFailure),
 //! #     #[error(transparent)]
 //! #     Field(#[from] strict_test_support::OptionFailure<tracing_core::Field>),
+//! #     #[error(transparent)]
+//! #     Registration(#[from] tracing_core::subscriber::SubscriberError),
 //! # }
 //! # fn main() -> Result<(), ExampleError> {
 //! use tracing_core::Dispatch;
@@ -60,7 +64,7 @@
 //! let handle = subscriber.handle();
 //!
 //! dispatcher::with_default(
-//!   &Dispatch::new(subscriber),
+//!   &Dispatch::new(subscriber)?,
 //!   || -> Result<(), ExampleError> {
 //!     let _interest = CALLSITE.interest();
 //!     let meta = CALLSITE.metadata();
@@ -107,17 +111,21 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
+use std::vec::Vec;
 
+use crate::Dispatch;
 use crate::Event;
 use crate::Interest;
 use crate::Kind;
 use crate::Level;
 use crate::Metadata;
 use crate::Subscriber;
+use crate::SubscriberError;
 use crate::SubscriberResult;
 use crate::callsite::Callsite as _;
 use crate::callsite::DefaultCallsite;
 use crate::callsite::Identifier;
+use crate::dispatcher::Operation;
 use crate::field::FieldSet;
 use crate::metadata::SourceLocation;
 use crate::span;
@@ -480,14 +488,14 @@ pub struct Secondary;
 /// # Examples
 ///
 /// ```rust
-/// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// use tracing_core::Dispatch;
 /// use tracing_core::dispatcher;
 /// use tracing_core::test_util::NoOpSubscriber;
 /// use tracing_core::test_util::Primary;
 /// use tracing_core::test_util::Secondary;
 ///
-/// dispatcher::with_default(&Dispatch::new(NoOpSubscriber::<Primary>::new()), || {
+/// dispatcher::with_default(&Dispatch::new(NoOpSubscriber::<Primary>::new())?, || {
 ///   dispatcher::get_default(|current| {
 ///     strict_test_support::ensure(
 ///       current.is::<NoOpSubscriber<Primary>>(),
@@ -560,6 +568,168 @@ impl<M: 'static> Subscriber for NoOpSubscriber<M> {
   }
 }
 
+/// A [`Subscriber`] that returns an error from the operations it was told to fail.
+///
+/// Every other notification is accepted without effect: the subscriber enables every callsite
+/// and assigns every new span the ID `1`. Each failing operation returns
+/// [`FailingSubscriber::error`] for that operation, so a test can compare the error it observes
+/// with the one the fixture produced.
+///
+/// [`Operation::Event`] fails the `event` notification and leaves `event_enabled` working.
+/// [`Operation::MaxLevelHint`] and [`Operation::PerLayerFilter`] have no fallible subscriber
+/// callback, so listing them changes nothing.
+///
+/// Registration is not an [`Operation`], because its error is returned by [`Dispatch::new`].
+/// [`FailingSubscriber::refusing_registration`] builds a subscriber that fails it.
+///
+/// # Examples
+///
+/// ```rust
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// use tracing_core::Dispatch;
+/// use tracing_core::dispatcher::Operation;
+/// use tracing_core::span;
+/// use tracing_core::test_util::FailingSubscriber;
+///
+/// let dispatch = Dispatch::new(FailingSubscriber::new([Operation::Enter]))?;
+/// let span = span::Id::from_non_zero_u64(core::num::NonZeroU64::MIN);
+/// let failures = usize::from(dispatch.enter(span).is_err());
+/// let successes = usize::from(dispatch.exit(span).is_ok());
+///
+/// strict_test_support::ensure_eq(failures, 1, "the listed operation fails")?;
+/// strict_test_support::ensure_eq(successes, 1, "an unlisted operation succeeds")?;
+///
+/// let refused = Dispatch::new(FailingSubscriber::refusing_registration()).err();
+/// strict_test_support::ensure_eq(
+///   refused,
+///   Some(FailingSubscriber::registration_error()),
+///   "a subscriber that refuses registration yields no dispatch",
+/// )?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// [`Subscriber`]: crate::subscriber::Subscriber
+#[derive(Clone, Debug)]
+pub struct FailingSubscriber {
+  /// Operations that return an error.
+  failing:              Vec<Operation>,
+  /// Whether `on_register_dispatch` returns an error.
+  refuses_registration: bool,
+}
+
+impl FailingSubscriber {
+  /// Creates a subscriber that registers and then fails each of the `failing` operations.
+  pub fn new(failing: impl IntoIterator<Item = Operation>) -> Self {
+    Self {
+      failing:              failing.into_iter().collect(),
+      refuses_registration: false,
+    }
+  }
+
+  /// Creates a subscriber whose `on_register_dispatch` returns
+  /// [`FailingSubscriber::registration_error`], so no [`Dispatch`] can be built from it.
+  #[must_use]
+  #[allow(
+    clippy::single_call_fn,
+    reason = "tests in other crates build the subscriber that refuses registration through this constructor"
+  )]
+  pub const fn refusing_registration() -> Self {
+    Self {
+      failing:              Vec::new(),
+      refuses_registration: true,
+    }
+  }
+
+  /// Returns the error a subscriber from [`FailingSubscriber::refusing_registration`] returns
+  /// from `on_register_dispatch`.
+  #[must_use]
+  #[allow(
+    clippy::single_call_fn,
+    reason = "a test names the error it expects from a refused registration through this function"
+  )]
+  pub fn registration_error() -> SubscriberError {
+    SubscriberError::new(format_args!("`on_register_dispatch` failed on purpose"))
+  }
+
+  /// Returns the error this fixture returns when `operation` fails.
+  #[must_use]
+  #[allow(
+    clippy::single_call_fn,
+    reason = "a test names the error it expects from a failed operation through this constructor"
+  )]
+  pub fn error(operation: Operation) -> SubscriberError {
+    SubscriberError::new(format_args!("`{operation}` failed on purpose"))
+  }
+
+  /// Returns the outcome this fixture gives `operation`.
+  fn outcome(&self, operation: Operation) -> SubscriberResult {
+    if self.failing.contains(&operation) {
+      return Err(Self::error(operation));
+    }
+    Ok(())
+  }
+}
+
+impl Subscriber for FailingSubscriber {
+  fn on_register_dispatch(&self, _subscriber: &Dispatch) -> SubscriberResult {
+    if self.refuses_registration {
+      return Err(Self::registration_error());
+    }
+    Ok(())
+  }
+
+  fn register_callsite(&self, _metadata: &'static Metadata<'static>) -> SubscriberResult<Interest> {
+    self.outcome(Operation::RegisterCallsite)?;
+    Ok(Interest::always())
+  }
+
+  fn enabled(&self, _metadata: &Metadata<'_>) -> SubscriberResult<bool> {
+    self.outcome(Operation::Enabled)?;
+    Ok(true)
+  }
+
+  fn new_span(&self, _span: &span::Attributes<'_>) -> SubscriberResult<span::Id> {
+    self.outcome(Operation::NewSpan)?;
+    Ok(span::Id::from_non_zero_u64(NonZeroU64::MIN))
+  }
+
+  fn record(&self, _span: span::Id, _values: &span::Record<'_>) -> SubscriberResult {
+    self.outcome(Operation::Record)
+  }
+
+  fn record_follows_from(&self, _span: span::Id, _follows: span::Id) -> SubscriberResult {
+    self.outcome(Operation::FollowsFrom)
+  }
+
+  fn event(&self, _event: &Event<'_>) -> SubscriberResult {
+    self.outcome(Operation::Event)
+  }
+
+  fn enter(&self, _span: span::Id) -> SubscriberResult {
+    self.outcome(Operation::Enter)
+  }
+
+  fn exit(&self, _span: span::Id) -> SubscriberResult {
+    self.outcome(Operation::Exit)
+  }
+
+  fn clone_span(&self, id: span::Id) -> SubscriberResult<span::Id> {
+    self.outcome(Operation::CloneSpan)?;
+    Ok(id)
+  }
+
+  fn try_close(&self, _id: span::Id) -> SubscriberResult<bool> {
+    self.outcome(Operation::Close)?;
+    Ok(false)
+  }
+
+  fn current_span(&self) -> SubscriberResult<span::Current> {
+    self.outcome(Operation::CurrentSpan)?;
+    Ok(span::Current::unknown())
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use core::num::NonZeroU64;
@@ -574,6 +744,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -586,6 +759,9 @@ mod tests {
     /// Retains the native countcomparison failure.
     #[error(transparent)]
     CountComparison(#[from] strict_test_support::ComparisonFailure<usize, usize>),
+    /// Retains both compared optional subscriber errors.
+    #[error(transparent)]
+    ErrorComparison(#[from] strict_test_support::ComparisonFailure<Option<SubscriberError>, Option<SubscriberError>>),
   }
 
   use strict_test_support::ensure;
@@ -594,6 +770,7 @@ mod tests {
   use strict_test_support::ensure_some;
 
   use super::CallsiteTrackingSubscriber;
+  use super::FailingSubscriber;
   use super::NoOpSubscriber;
   use super::Primary;
   use super::Secondary;
@@ -608,6 +785,7 @@ mod tests {
   use crate::callsite::Callsite as _;
   use crate::callsite::DefaultCallsite;
   use crate::callsite::Identifier;
+  use crate::dispatcher::Operation;
   use crate::dispatcher::get_default;
   use crate::dispatcher::with_default;
   use crate::field::FieldSet;
@@ -706,7 +884,7 @@ mod tests {
     let tracking = CallsiteTrackingSubscriber::new();
     let handle = tracking.handle();
 
-    with_default(&Dispatch::new(tracking), || {
+    with_default(&Dispatch::new(tracking)?, || {
       // Requesting interest registers the callsite with the installed tracker.
       let _interest = MANUAL_CALLSITE.interest();
     });
@@ -794,7 +972,7 @@ mod tests {
     let tracking = CallsiteTrackingSubscriber::new().with_event_on_register();
     let (observer, events) = EventCounter::new();
 
-    let register_result = with_default(&Dispatch::new(observer), || tracking.register_callsite(MANUAL_CALLSITE.metadata()));
+    let register_result = with_default(&Dispatch::new(observer)?, || tracking.register_callsite(MANUAL_CALLSITE.metadata()));
     let interest = ensure_ok(register_result, "re-entrant registration succeeds")?;
 
     ensure(interest.is_always(), "the re-entrant tracker still expresses interest").map(drop)?;
@@ -811,7 +989,7 @@ mod tests {
     let tracking = CallsiteTrackingSubscriber::new();
     let (observer, events) = EventCounter::new();
 
-    let register_result = with_default(&Dispatch::new(observer), || tracking.register_callsite(MANUAL_CALLSITE.metadata()));
+    let register_result = with_default(&Dispatch::new(observer)?, || tracking.register_callsite(MANUAL_CALLSITE.metadata()));
     let interest = ensure_ok(register_result, "registration succeeds without emitting")?;
 
     ensure(interest.is_always(), "the default tracker still expresses interest").map(drop)?;
@@ -826,7 +1004,7 @@ mod tests {
 
   #[test]
   fn no_op_markers_produce_distinct_subscriber_types() -> Result<(), TestError> {
-    with_default(&Dispatch::new(NoOpSubscriber::<Primary>::new()), || {
+    with_default(&Dispatch::new(NoOpSubscriber::<Primary>::new())?, || {
       get_default(|current| {
         ensure(
           current.is::<NoOpSubscriber<Primary>>(),
@@ -881,6 +1059,69 @@ mod tests {
   #[test]
   fn tracking_subscriber_accepts_inert_notifications() -> Result<(), TestError> {
     ensure_inert_subscriber(&CallsiteTrackingSubscriber::new())
+  }
+
+  #[test]
+  fn failing_subscriber_accepts_every_notification_it_was_not_told_to_fail() -> Result<(), TestError> {
+    ensure_inert_subscriber(&FailingSubscriber::new([]))
+  }
+
+  #[test]
+  fn failing_subscriber_returns_its_error_from_each_listed_operation() -> Result<(), TestError> {
+    let subscriber = FailingSubscriber::new(Operation::ALL);
+    let meta = MANUAL_CALLSITE.metadata();
+    let value_set = meta.fields().value_set(&[]);
+    let id = span::Id::from_non_zero_u64(NonZeroU64::MIN);
+    let observed = [
+      (Operation::RegisterCallsite, subscriber.register_callsite(meta).err()),
+      (Operation::Enabled, subscriber.enabled(meta).err()),
+      (
+        Operation::NewSpan,
+        subscriber.new_span(&span::Attributes::new(meta, &value_set)).err(),
+      ),
+      (Operation::Record, subscriber.record(id, &span::Record::new(&value_set)).err()),
+      (Operation::FollowsFrom, subscriber.record_follows_from(id, id).err()),
+      (Operation::Event, subscriber.event(&Event::new(meta, &value_set)).err()),
+      (Operation::Enter, subscriber.enter(id).err()),
+      (Operation::Exit, subscriber.exit(id).err()),
+      (Operation::CloneSpan, subscriber.clone_span(id).err()),
+      (Operation::Close, subscriber.try_close(id).err()),
+      (Operation::CurrentSpan, subscriber.current_span().err()),
+    ];
+    for (operation, error) in observed {
+      ensure_eq(
+        error,
+        Some(FailingSubscriber::error(operation)),
+        "each listed operation returns the fixture's error for it",
+      )
+      .map(drop)?;
+    }
+    let event_gate = ensure_ok(
+      subscriber.event_enabled(&Event::new(meta, &value_set)),
+      "the event gate keeps working when events fail",
+    )?;
+    ensure(event_gate, "the event gate lets the failing event through")
+      .map(drop)
+      .map_err(TestError::from)
+  }
+
+  #[test]
+  fn failing_subscriber_refuses_registration_only_when_built_to() -> Result<(), TestError> {
+    let refused = Dispatch::new(FailingSubscriber::refusing_registration()).err();
+    ensure_eq(
+      refused,
+      Some(FailingSubscriber::registration_error()),
+      "a subscriber built to refuse registration returns its registration error",
+    )
+    .map(drop)?;
+
+    let registered = Dispatch::new(FailingSubscriber::new(Operation::ALL))?;
+    ensure(
+      registered.is::<FailingSubscriber>(),
+      "a subscriber that fails every operation still registers",
+    )
+    .map(drop)
+    .map_err(TestError::from)
   }
 
   #[test]

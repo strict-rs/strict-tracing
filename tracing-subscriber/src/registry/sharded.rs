@@ -17,6 +17,8 @@ use tracing_core::Subscriber;
 use tracing_core::SubscriberResult;
 use tracing_core::callsite::Callsite;
 use tracing_core::dispatcher::Dispatch;
+use tracing_core::dispatcher::Operation;
+use tracing_core::dispatcher::ok_or_report;
 use tracing_core::dispatcher;
 use tracing_core::metadata::Kind;
 use tracing_core::span::Current;
@@ -25,7 +27,7 @@ use tracing_core::span;
 
 use super::CloseSpan;
 use super::stack::SpanStack;
-use crate::RwLock;
+use parking_lot::RwLock;
 use crate::filter::FILTERING;
 use crate::filter::FilterId;
 use crate::filter::FilterMap;
@@ -247,6 +249,19 @@ impl Registry {
     self.next_filter_id > 0
   }
 
+  /// Returns how many per-layer filters have asked the registry under `subscriber` for an id.
+  ///
+  /// A caller that reads this before and after attaching a layer learns whether that layer
+  /// registered a per-layer filter. A subscriber with no registry gives `None` both times.
+  #[allow(
+    clippy::single_call_fn,
+    reason = "keeps the registry downcast and its filter counter inside the registry for the reload attach check"
+  )]
+  pub(crate) fn filter_count_under<S: Subscriber>(subscriber: &S) -> Option<u8> {
+    let erased: &dyn Subscriber = subscriber;
+    erased.downcast_ref::<Self>().map(|registry| registry.next_filter_id)
+  }
+
   /// Finds the newest current span enabled for the provided per-layer filter.
   pub(crate) fn lookup_current_filtered<'lookup, S>(&self, subscriber: &'lookup S, filter: FilterId) -> Option<SpanRef<'lookup, S>>
   where
@@ -316,7 +331,7 @@ impl Subscriber for Registry {
             })
     else {
       if let Some(parent_id) = parent {
-        let _parent_closed = self.try_close(parent_id);
+        let _parent_closed = ok_or_report(Operation::Close, self.try_close(parent_id));
       }
       return Ok(Id::from_non_zero_u64(NonZeroU64::MAX));
     };
@@ -488,11 +503,11 @@ impl<'a> SpanData<'a> for Data<'a> {
   }
 
   fn extensions(&self) -> Extensions<'_> {
-    Extensions::new(try_lock!(self.inner.extensions.read()))
+    Extensions::new(self.inner.extensions.read())
   }
 
   fn extensions_mut(&self) -> ExtensionsMut<'_> {
-    ExtensionsMut::new(try_lock!(self.inner.extensions.write()))
+    ExtensionsMut::new(self.inner.extensions.write())
   }
 
   #[inline]
@@ -559,15 +574,11 @@ impl Clear for DataInner {
       // than just on the registry. If the registry called `try_close` on
       // itself directly, the layers wouldn't see the close notification.
       let subscriber = dispatcher::get_default(Dispatch::clone);
-      let _parent_closed = subscriber.try_close(parent);
+      let _parent_closed = ok_or_report(Operation::Close, subscriber.try_close(parent));
     }
 
     // Clear (but do not deallocate!) the pooled `HashMap` for the span's extensions.
-    try_lock!(self.extensions.write(), else {
-        self.filter_map = FilterMap::new();
-        return;
-    })
-    .clear();
+    self.extensions.write().clear();
 
     self.filter_map = FilterMap::new();
   }
@@ -628,9 +639,13 @@ mod tests {
   use crate::Layer;
   use crate::layer::Context;
   use crate::registry::LookupSpan;
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -678,7 +693,7 @@ mod tests {
     with_default(subscriber, || {
       let span = tracing::debug_span!("span");
       drop(span);
-    });
+    })?;
     ensure(!assertion_layer.saw_missing_closed_span(), "single layer can access closed span")
       .map(drop)
       .map_err(TestError::from)
@@ -696,7 +711,7 @@ mod tests {
     with_default(subscriber, || {
       let span = tracing::debug_span!("span");
       drop(span);
-    });
+    })?;
     ensure(
       !first_assertion_layer.saw_missing_closed_span(),
       "outer layer can access closed span",
@@ -863,7 +878,7 @@ mod tests {
     // passed the subscriber itself to `with_default`, we could see the span
     // be dropped when the subscriber itself is dropped, destroying the
     // registry.
-    let dispatch = Dispatch::new(subscriber);
+    let dispatch = Dispatch::new(subscriber)?;
 
     dispatcher::with_default(&dispatch, || {
       let span = tracing::debug_span!("span1");
@@ -900,7 +915,7 @@ mod tests {
     // passed the subscriber itself to `with_default`, we could see the span
     // be dropped when the subscriber itself is dropped, destroying the
     // registry.
-    let dispatch = Dispatch::new(subscriber);
+    let dispatch = Dispatch::new(subscriber)?;
 
     let span2 = dispatcher::with_default(&dispatch, || {
       let span = tracing::debug_span!("span1");
@@ -941,7 +956,7 @@ mod tests {
     // passed the subscriber itself to `with_default`, we could see the span
     // be dropped when the subscriber itself is dropped, destroying the
     // registry.
-    let dispatch = Dispatch::new(subscriber);
+    let dispatch = Dispatch::new(subscriber)?;
 
     dispatcher::with_default(&dispatch, || -> Result<(), TestError> {
       let span1 = tracing::debug_span!("span1");
@@ -981,7 +996,7 @@ mod tests {
     let (close_layer, state) = CloseLayer::new();
     let subscriber = close_layer.with_subscriber(Registry::default());
 
-    let dispatch = Dispatch::new(subscriber);
+    let dispatch = Dispatch::new(subscriber)?;
 
     dispatcher::with_default(&dispatch, || -> Result<(), TestError> {
       let span1 = tracing::info_span!("parent");
@@ -1008,7 +1023,7 @@ mod tests {
     let (close_layer, state) = CloseLayer::new();
     let subscriber = close_layer.with_subscriber(Registry::default());
 
-    let dispatch = Dispatch::new(subscriber);
+    let dispatch = Dispatch::new(subscriber)?;
 
     dispatcher::with_default(&dispatch, || -> Result<(), TestError> {
       let span1 = tracing::info_span!("grandparent");

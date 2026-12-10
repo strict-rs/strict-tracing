@@ -54,7 +54,8 @@ pub trait FormatTime {
   ///
   /// # Errors
   ///
-  /// Returns [`fmt::Error`] if the timestamp cannot be written to the formatter.
+  /// Returns [`fmt::Error`] if the current time is unavailable or the timestamp cannot be written to
+  /// the formatter.
   fn format_time(&self, writer: &mut Writer<'_>) -> fmt::Result;
 }
 
@@ -145,7 +146,8 @@ impl From<Instant> for Uptime {
 
 impl FormatTime for SystemTime {
   fn format_time(&self, writer: &mut Writer<'_>) -> fmt::Result {
-    write!(writer, "{}", datetime::DateTime::from(chrono::Utc::now()))
+    let now = chrono::Utc::try_now().map_err(|_error| fmt::Error)?;
+    write!(writer, "{}", datetime::DateTime::from(now))
   }
 }
 

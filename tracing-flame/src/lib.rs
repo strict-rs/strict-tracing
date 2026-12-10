@@ -10,7 +10,7 @@
 //! issues bottlenecks in an application. For more details, see Brendan Gregg's [post]
 //! on flamegraphs.
 //!
-//! *Compiler support: [requires `rustc` 1.96+][msrv]*
+//! *Compiler support: [requires `rustc` 1.100+][msrv]*
 //!
 //! [msrv]: #supported-rust-versions
 //! [post]: http://www.brendangregg.com/flamegraphs.html
@@ -96,7 +96,7 @@
 //! ## Supported Rust Versions
 //!
 //! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.96. The current Tracing version is not guaranteed to build on
+//! version is 1.100. The current Tracing version is not guaranteed to build on
 //! Rust versions earlier than the minimum supported version.
 //!
 //! Tracing follows the same compiler support policies as the rest of the Tokio
@@ -130,8 +130,8 @@ use std::time::Instant;
 use tracing::Subscriber;
 use tracing::span;
 use tracing::subscriber::SubscriberResult;
-use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context;
+use tracing_subscriber::layer::Observer;
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::registry::SpanRef;
 
@@ -244,8 +244,11 @@ type FileFlushGuard = FlushGuard<BufWriter<File>>;
 /// Result returned when constructing a file-backed flame layer.
 type FileLayerResult<S> = Result<(FlameLayer<S, BufWriter<File>>, FileFlushGuard), FlameError>;
 
-/// A `Layer` that records span open/close events as folded flamegraph stack
+/// A layer that records span open/close events as folded flamegraph stack
 /// samples.
+///
+/// This type is an [`Observer`]: it records what it is shown and never disables
+/// a span or event. Add it to a subscriber with `.with(...)` like any layer.
 ///
 /// The output of `FlameLayer` emulates the output of commands like `perf` once
 /// they've been collapsed by `inferno-flamegraph`. The output of this layer
@@ -529,7 +532,7 @@ where
   }
 }
 
-impl<S, W> Layer<S> for FlameLayer<S, W>
+impl<S, W> Observer<S> for FlameLayer<S, W>
 where
   S: Subscriber + for<'span> LookupSpan<'span>,
   W: Write + Send + 'static,

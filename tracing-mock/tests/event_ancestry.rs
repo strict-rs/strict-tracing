@@ -11,6 +11,9 @@ use tracing_core::subscriber::SubscriberError;
 /// Native failures from these behavioral checks.
 #[derive(Debug, thiserror::Error)]
 enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
   /// A boolean expectation failed.
   #[error(transparent)]
   Condition(#[from] strict_test_support::ConditionFailure),
@@ -57,7 +60,7 @@ mod tests {
     with_default(subscriber, || {
       let _guard = tracing::info_span!("contextual parent").entered();
       tracing::info!(field = &"value");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -72,7 +75,7 @@ mod tests {
     with_default(subscriber, || {
       let _guard = tracing::info_span!("another parent").entered();
       tracing::info!(field = &"value");
-    });
+    })?;
 
     ensure_finished_error(
       &handle,
@@ -96,7 +99,7 @@ mod tests {
       let _span = tracing::info_span!("contextual parent");
       let _guard = tracing::info_span!("another parent").entered();
       tracing::info!(field = &"value");
-    });
+    })?;
 
     ensure_finished_error(
       &handle,
@@ -114,7 +117,7 @@ mod tests {
     with_default(subscriber, || {
       let _guard = tracing::debug_span!("contextual parent").entered();
       tracing::info!(field = &"value");
-    });
+    })?;
 
     ensure_finished_error(
       &handle,
@@ -131,7 +134,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!(field = &"value");
-    });
+    })?;
 
     ensure_finished_error(&handle, "to have a contextual parent span, but it is actually a contextual root")
   }
@@ -145,7 +148,7 @@ mod tests {
     with_default(subscriber, || {
       let span = tracing::info_span!("explicit parent");
       tracing::info!(parent: span.id(), field = &"value");
-    });
+    })?;
 
     ensure_finished_error(
       &handle,
@@ -162,7 +165,7 @@ mod tests {
     with_default(subscriber, || {
       let _guard = tracing::info_span!("contextual parent").entered();
       tracing::info!(parent: None, field = &"value");
-    });
+    })?;
 
     ensure_finished_error(&handle, "to have a contextual parent span, but it is actually an explicit root")
   }
@@ -175,7 +178,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!(field = &"value");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -190,7 +193,7 @@ mod tests {
     with_default(subscriber, || {
       let _guard = tracing::info_span!("contextual parent").entered();
       tracing::info!(field = &"value");
-    });
+    })?;
 
     ensure_finished_error(&handle, "to be a contextual root, but it actually has a contextual parent span")
   }
@@ -204,7 +207,7 @@ mod tests {
     with_default(subscriber, || {
       let span = tracing::info_span!("explicit parent");
       tracing::info!(parent: span.id(), field = &"value");
-    });
+    })?;
 
     ensure_finished_error(&handle, "to be a contextual root, but it actually has an explicit parent span")
   }
@@ -218,7 +221,7 @@ mod tests {
     with_default(subscriber, || {
       let _guard = tracing::info_span!("contextual parent").entered();
       tracing::info!(parent: None, field = &"value");
-    });
+    })?;
 
     ensure_finished_error(&handle, "to be a contextual root, but it is actually an explicit root")
   }
@@ -232,7 +235,7 @@ mod tests {
     with_default(subscriber, || {
       let span = tracing::info_span!("explicit parent");
       tracing::info!(parent: span.id(), field = &"value");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -247,7 +250,7 @@ mod tests {
     with_default(subscriber, || {
       let span = tracing::info_span!("another parent");
       tracing::info!(parent: span.id(), field = &"value");
-    });
+    })?;
 
     ensure_finished_error(
       &handle,
@@ -271,7 +274,7 @@ mod tests {
       let _span = tracing::info_span!("explicit parent");
       let another_span = tracing::info_span!("another parent");
       tracing::info!(parent: another_span.id(), field = &"value");
-    });
+    })?;
 
     ensure_finished_error(
       &handle,
@@ -289,7 +292,7 @@ mod tests {
     with_default(subscriber, || {
       let span = tracing::debug_span!("explicit parent");
       tracing::info!(parent: span.id(), field = &"value");
-    });
+    })?;
 
     ensure_finished_error(
       &handle,
@@ -307,7 +310,7 @@ mod tests {
     with_default(subscriber, || {
       let _guard = tracing::info_span!("contextual parent").entered();
       tracing::info!(field = &"value");
-    });
+    })?;
 
     ensure_finished_error(
       &handle,
@@ -323,7 +326,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!(field = &"value");
-    });
+    })?;
 
     ensure_finished_error(&handle, "to have an explicit parent span, but it is actually a contextual root")
   }
@@ -337,7 +340,7 @@ mod tests {
     with_default(subscriber, || {
       let _guard = tracing::info_span!("contextual parent").entered();
       tracing::info!(parent: None, field = &"value");
-    });
+    })?;
 
     ensure_finished_error(&handle, "to have an explicit parent span, but it is actually an explicit root")
   }
@@ -351,7 +354,7 @@ mod tests {
     with_default(subscriber, || {
       let _guard = tracing::info_span!("contextual parent").entered();
       tracing::info!(parent: None, field = &"value");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -366,7 +369,7 @@ mod tests {
     with_default(subscriber, || {
       let _guard = tracing::info_span!("contextual parent").entered();
       tracing::info!(field = &"value");
-    });
+    })?;
 
     ensure_finished_error(&handle, "to be an explicit root, but it actually has a contextual parent span")
   }
@@ -379,7 +382,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!(field = &"value");
-    });
+    })?;
 
     ensure_finished_error(&handle, "to be an explicit root, but it is actually a contextual root")
   }
@@ -393,7 +396,7 @@ mod tests {
     with_default(subscriber, || {
       let span = tracing::info_span!("explicit parent");
       tracing::info!(parent: span.id(), field = &"value");
-    });
+    })?;
 
     ensure_finished_error(&handle, "to be an explicit root, but it actually has an explicit parent span")
   }
@@ -406,7 +409,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!(parent: None, field = &"value");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())

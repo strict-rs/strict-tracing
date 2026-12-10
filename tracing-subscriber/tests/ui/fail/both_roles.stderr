@@ -1,0 +1,25 @@
+error[E0284]: type annotations needed
+  --> tests/ui/fail/both_roles.rs:11:54
+   |
+11 |     let _subscriber = tracing_subscriber::registry().with(BothRoles);
+   |                                                      ^^^^ cannot infer type of the type parameter `Role` declared on the method `with`
+   |
+   = note: cannot satisfy `<BothRoles as IntoLayer<Registry, _>>::Layer == _`
+   = note: multiple `impl`s satisfying `BothRoles: IntoLayer<Registry, _>` found in the `tracing_subscriber` crate:
+           - impl<S, L> IntoLayer<S, AsLayer> for L
+             where S: tracing_core::Subscriber, L: __tracing_subscriber_Layer<S>;
+           - impl<S, T, Shape> IntoLayer<S, AsObserver<Shape>> for T
+             where S: tracing_core::Subscriber, T: Observers<S, Shape>;
+note: required by a bound in `with`
+  --> src/layer.rs
+   |
+   | pub trait SubscriberExt: Subscriber + sealed::Sealed {
+...
+   |   fn with<L, Role>(self, layer: L) -> Layered<L::Layer, Self>
+   |   where
+   |     L: IntoLayer<Self, Role>,
+   |        ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `__tracing_subscriber_SubscriberExt::with`
+help: consider specifying the generic arguments
+   |
+11 |     let _subscriber = tracing_subscriber::registry().with::<BothRoles, Role>(BothRoles);
+   |                                                          +++++++++++++++++++

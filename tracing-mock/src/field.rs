@@ -14,7 +14,7 @@
 //! specific name, without any expectation about the value:
 //!
 //! ```
-//! # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing_mock::expect;
 //! use tracing_mock::subscriber;
 //!
@@ -24,7 +24,7 @@
 //!
 //! tracing::subscriber::with_default(subscriber, || {
 //!   tracing::info!(field_name = "value");
-//! });
+//! })?;
 //!
 //! strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
 //! # Ok(())
@@ -35,7 +35,7 @@
 //! each of them:
 //!
 //! ```
-//! # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing_mock::expect;
 //! use tracing_mock::subscriber;
 //!
@@ -54,7 +54,7 @@
 //!     integer_field = 54_i64,
 //!     bool_field = true,
 //!   );
-//! });
+//! })?;
 //!
 //! strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
 //! # Ok(())
@@ -66,7 +66,7 @@
 //! different:
 //!
 //! ```
-//! # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing_mock::expect;
 //! use tracing_mock::subscriber;
 //!
@@ -76,7 +76,7 @@
 //!
 //! tracing::subscriber::with_default(subscriber, || {
 //!   tracing::info!(field_name = "different value");
-//! });
+//! })?;
 //!
 //! strict_test_support::ensure(
 //!   handle.finished().is_err(),
@@ -99,8 +99,8 @@ use tracing::field::Value;
 use tracing::field::Visit;
 use tracing::metadata::Kind;
 
-use crate::failure::ExpectationError;
-use crate::failure::ExpectationResult;
+use crate::expect::ExpectationError;
+use crate::expect::ExpectationResult;
 
 /// An expectation for multiple fields.
 ///
@@ -182,7 +182,7 @@ impl ExpectedField {
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -192,7 +192,7 @@ impl ExpectedField {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!(field_name = "value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -202,7 +202,7 @@ impl ExpectedField {
   /// A different value will cause the test to fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -212,7 +212,7 @@ impl ExpectedField {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!(field_name = "different value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -238,7 +238,7 @@ impl ExpectedField {
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -252,7 +252,7 @@ impl ExpectedField {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!(field = "value", another_field = 42,);
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -262,7 +262,7 @@ impl ExpectedField {
   /// If the second field is not present, the test will fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -276,7 +276,7 @@ impl ExpectedField {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!(field = "value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -308,7 +308,7 @@ impl ExpectedField {
   /// used:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -318,7 +318,7 @@ impl ExpectedField {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!(field = "value", another_field = 42,);
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -329,7 +329,7 @@ impl ExpectedField {
   /// will fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -339,7 +339,7 @@ impl ExpectedField {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!(field = "value", another_field = 42,);
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -382,7 +382,7 @@ impl ExpectedFields {
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -397,7 +397,7 @@ impl ExpectedFields {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!(field = "value", another_field = 42, a_third_field = true,);
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -408,7 +408,7 @@ impl ExpectedFields {
   /// event, the test will fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -423,7 +423,7 @@ impl ExpectedFields {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!(field = "value", a_third_field = true,);
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -453,7 +453,7 @@ impl ExpectedFields {
   /// recorded on the event.
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -467,7 +467,7 @@ impl ExpectedFields {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!(field = "value", another_field = 42, a_third_field = true,);
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -478,7 +478,7 @@ impl ExpectedFields {
   /// will fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
   ///
@@ -493,7 +493,7 @@ impl ExpectedFields {
   ///
   /// tracing::subscriber::with_default(subscriber, || {
   ///   tracing::info!(field = "value", another_field = 42, a_third_field = true,);
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -714,6 +714,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -736,7 +739,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!(answer = 42_i64, extra = true);
-    });
+    })?;
 
     ensure_ok(handle.finished(), "matching expected field accepts extra fields by default").map_err(TestError::from)
   }
@@ -748,7 +751,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!(other = 42_i64);
-    });
+    })?;
 
     ensure(handle.finished().is_err(), "missing expected field is rejected")
       .map(drop)
@@ -762,7 +765,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!(answer = 7_i64);
-    });
+    })?;
 
     ensure(handle.finished().is_err(), "wrong expected field value is rejected")
       .map(drop)
@@ -776,7 +779,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!(answer = 42_i64, extra = true);
-    });
+    })?;
 
     ensure(handle.finished().is_err(), "only rejects extra observed fields")
       .map(drop)

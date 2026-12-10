@@ -7,6 +7,16 @@ use tracing::field::display;
 use tracing::subscriber::with_default;
 use tracing_attributes::instrument;
 use tracing_core::subscriber::SubscriberError;
+/// Native failures from these behavioral checks.
+#[derive(Debug, thiserror::Error)]
+enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
+  /// The mock expectations were not met.
+  #[error(transparent)]
+  Finished(#[from] ResultFailure<SubscriberError>),
+}
 use tracing_mock::expect;
 use tracing_mock::span::NewSpan;
 use tracing_mock::subscriber;
@@ -145,7 +155,7 @@ impl HasField {
 }
 
 #[test]
-fn fields() -> Result<(), ResultFailure<SubscriberError>> {
+fn fields() -> Result<(), TestError> {
   let span = expect::span().with_fields(
     expect::field("foo")
       .with_value(&"bar")
@@ -160,7 +170,7 @@ fn fields() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn expr_field() -> Result<(), ResultFailure<SubscriberError>> {
+fn expr_field() -> Result<(), TestError> {
   let span = expect::span().with_fields(
     expect::field("s")
       .with_value(&"hello world")
@@ -174,7 +184,7 @@ fn expr_field() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn two_expr_fields() -> Result<(), ResultFailure<SubscriberError>> {
+fn two_expr_fields() -> Result<(), TestError> {
   let span = expect::span().with_fields(
     expect::field("s")
       .with_value(&"hello world")
@@ -189,7 +199,7 @@ fn two_expr_fields() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn clashy_expr_field() -> Result<(), ResultFailure<SubscriberError>> {
+fn clashy_expr_field() -> Result<(), TestError> {
   let span = expect::span().with_fields(
     // Overriding the `s` field should record `s` as a `Display` value,
     // rather than as a `Debug` value.
@@ -210,7 +220,7 @@ fn clashy_expr_field() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn self_expr_field() -> Result<(), ResultFailure<SubscriberError>> {
+fn self_expr_field() -> Result<(), TestError> {
   let span = expect::span().with_fields(expect::field("my_field").with_value(&"hello world").only());
   run_test(span, || {
     let has_field = HasField {
@@ -222,7 +232,7 @@ fn self_expr_field() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn parameters_with_fields() -> Result<(), ResultFailure<SubscriberError>> {
+fn parameters_with_fields() -> Result<(), TestError> {
   let span = expect::span().with_fields(
     expect::field("foo")
       .with_value(&"bar")
@@ -236,7 +246,7 @@ fn parameters_with_fields() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn empty_field() -> Result<(), ResultFailure<SubscriberError>> {
+fn empty_field() -> Result<(), TestError> {
   let span = expect::span().with_fields(expect::field("foo").with_value(&"bar").only());
   run_test(span, || {
     fn_empty_field();
@@ -245,7 +255,7 @@ fn empty_field() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn string_field() -> Result<(), ResultFailure<SubscriberError>> {
+fn string_field() -> Result<(), TestError> {
   let span = expect::span().with_fields(expect::field("s").with_value(&"hello world").only());
   run_test(span, || {
     fn_string(String::from("hello world"));
@@ -254,14 +264,14 @@ fn string_field() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn keyword_ident_in_field_name() -> Result<(), ResultFailure<SubscriberError>> {
+fn keyword_ident_in_field_name() -> Result<(), TestError> {
   let span = expect::span().with_fields(expect::field("keywords.impl.type.fn").with_value(&"test").only());
   run_test(span, || fn_keyword_ident_in_field("test"))?;
   Ok(())
 }
 
 #[test]
-fn expr_const_field_name() -> Result<(), ResultFailure<SubscriberError>> {
+fn expr_const_field_name() -> Result<(), TestError> {
   let span = expect::span().with_fields(expect::field("foo.bar").with_value(&"baz").only());
   run_test(span, || {
     fn_const_field_name();
@@ -270,7 +280,7 @@ fn expr_const_field_name() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn expr_const_fn_field_name() -> Result<(), ResultFailure<SubscriberError>> {
+fn expr_const_fn_field_name() -> Result<(), TestError> {
   let span = expect::span().with_fields(expect::field("foo.bar").with_value(&"baz").only());
   run_test(span, || {
     fn_const_fn_field_name();
@@ -279,7 +289,7 @@ fn expr_const_fn_field_name() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn struct_const_field_name() -> Result<(), ResultFailure<SubscriberError>> {
+fn struct_const_field_name() -> Result<(), TestError> {
   let span = expect::span().with_fields(expect::field("foo.bar").with_value(&"baz").only());
   run_test(span, || {
     fn_struct_const_field_name();
@@ -288,7 +298,7 @@ fn struct_const_field_name() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn string_field_name() -> Result<(), ResultFailure<SubscriberError>> {
+fn string_field_name() -> Result<(), TestError> {
   let span = expect::span().with_fields(expect::field("foo").with_value(&"bar").only());
   run_test(span, || {
     fn_string_field_name();
@@ -297,7 +307,7 @@ fn string_field_name() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn clashy_const_field_name() -> Result<(), ResultFailure<SubscriberError>> {
+fn clashy_const_field_name() -> Result<(), TestError> {
   let span = expect::span().with_fields(
     // #3158: To be consistent with event! and span! macros, the duplicated value should be
     // dropped, but checking for duplicated fields would incur a significant runtime cost, as
@@ -312,7 +322,7 @@ fn clashy_const_field_name() -> Result<(), ResultFailure<SubscriberError>> {
   Ok(())
 }
 
-fn run_test<F: FnOnce() -> T, T>(span: NewSpan, fun: F) -> Result<(), ResultFailure<SubscriberError>> {
+fn run_test<F: FnOnce() -> T, T>(span: NewSpan, fun: F) -> Result<(), TestError> {
   let (subscriber, handle) = subscriber::mock()
     .new_span(span)
     .enter(expect::span())
@@ -320,7 +330,7 @@ fn run_test<F: FnOnce() -> T, T>(span: NewSpan, fun: F) -> Result<(), ResultFail
     .only()
     .run_with_handle();
 
-  let _result = with_default(subscriber, fun);
+  let _result = with_default(subscriber, fun)?;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }

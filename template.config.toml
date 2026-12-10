@@ -1,4 +1,4 @@
-schema-version = "0.3.2"
+schema-version = "0.4.0"
 
 [template]
 id = "rust-template"
@@ -11,13 +11,18 @@ branch = "main"
 [ecosystems.cargo.layout]
 kind = "flat"
 
-[deviations.justfile]
+# strict-tracing retains a repository-specific extension seam while standard workflows use the installed template binary
+[[interaction.rules]]
+selector = { surface = "recipe", file = "justfile", name = "x" }
+behavior = "preserve-native"
 
-[[deviations.justfile.recipes]]
-file = "justfile"
-name = "x"
-reason = "strict-tracing retains a repository-specific extension seam while standard workflows use the installed template binary"
+# The tracing crates gate code on custom cfgs that the template lint table does not declare
+[[interaction.rules]]
+selector = { surface = "toml", file = "Cargo.toml", key = "workspace.lints.rust.unexpected_cfgs" }
+behavior = "preserve-native"
 
 [repository]
 stage = "strict"
 dependency-resolution = "registry"
+
+[interaction]

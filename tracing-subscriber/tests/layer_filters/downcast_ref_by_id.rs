@@ -2,6 +2,19 @@ use std::any::Any;
 use std::any::TypeId;
 
 use strict_test_support::ConditionFailure;
+use tracing_core::subscriber::SubscriberError;
+
+/// Native failures from these behavioral checks.
+#[derive(Debug, thiserror::Error)]
+enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
+  /// A boolean expectation failed.
+  #[error(transparent)]
+  Condition(#[from] ConditionFailure),
+}
+
 use strict_test_support::ensure;
 use tracing::Dispatch;
 use tracing::Level;
@@ -12,7 +25,7 @@ use tracing_subscriber::prelude::*;
 use tracing_subscriber::registry::LookupSpan;
 
 #[test]
-fn downcast_ref_to_inner_layer_and_filter() -> Result<(), ConditionFailure> {
+fn downcast_ref_to_inner_layer_and_filter() -> Result<(), TestError> {
   // Test that a filtered layer gives downcast_ref access to
   // both the layer and the filter.
 
@@ -23,7 +36,7 @@ fn downcast_ref_to_inner_layer_and_filter() -> Result<(), ConditionFailure> {
   let layer = WrappedLayer;
   let filter = Targets::new().with_default(Level::INFO);
   let registry = tracing_subscriber::registry().with(layer.with_filter(filter));
-  let dispatch = Dispatch::new(registry);
+  let dispatch = Dispatch::new(registry)?;
 
   // The filter is available
   ensure(
@@ -37,10 +50,11 @@ fn downcast_ref_to_inner_layer_and_filter() -> Result<(), ConditionFailure> {
     "filtered layer exposes the wrapped layer by type",
   )
   .map(drop)
+  .map_err(TestError::from)
 }
 
 #[test]
-fn forward_downcast_ref_by_id_to_layer() -> Result<(), ConditionFailure> {
+fn forward_downcast_ref_by_id_to_layer() -> Result<(), TestError> {
   // Test that a filtered layer still gives its wrapped layer a chance to
   // return a custom struct from downcast_ref_by_id.
   // https://github.com/tokio-rs/tracing/issues/1618
@@ -69,7 +83,7 @@ fn forward_downcast_ref_by_id_to_layer() -> Result<(), ConditionFailure> {
   };
   let filter = Targets::new().with_default(Level::INFO);
   let registry = tracing_subscriber::registry().with(layer.with_filter(filter));
-  let dispatch = Dispatch::new(registry);
+  let dispatch = Dispatch::new(registry)?;
 
   // Types from a custom implementation of `downcast_ref_by_id` are available
   ensure(
@@ -77,4 +91,5 @@ fn forward_downcast_ref_by_id_to_layer() -> Result<(), ConditionFailure> {
     "custom downcast_ref_by_id types are forwarded",
   )
   .map(drop)
+  .map_err(TestError::from)
 }

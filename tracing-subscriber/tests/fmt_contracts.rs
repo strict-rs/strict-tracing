@@ -13,10 +13,13 @@ mod tests {
   use std::thread;
 
   use parking_lot::Mutex;
-
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -27,6 +30,7 @@ mod tests {
     #[error(transparent)]
     ComparisonString(#[from] strict_test_support::ComparisonFailure<String, String>),
     /// Preserves the complete native failure and its inputs.
+    #[cfg(feature = "json")]
     #[error(transparent)]
     ResultSerdeJsonError(#[from] strict_test_support::ResultFailure<serde_json::Error>),
   }
@@ -141,7 +145,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!(target: "fmt_contracts::default", answer = 42, enabled = true, "hello default");
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains((output).clone(), String::from("INFO"), "default formatter includes the event level").map(drop)?;
@@ -190,18 +194,19 @@ mod tests {
         let child = tracing::debug_span!("full_child", child_field = 7_u64);
         let _child_entered = child.enter();
         tracing::debug!(target: "fmt_contracts::full", event_field = "value", "full child event");
-      });
+      })
     });
     let Ok(handle) = spawn else {
       return ensure(false, "named formatter test thread should spawn")
         .map(drop)
         .map_err(TestError::from);
     };
-    if handle.join().is_err() {
+    let Ok(registered) = handle.join() else {
       return ensure(false, "named formatter test thread should not panic")
         .map(drop)
         .map_err(TestError::from);
-    }
+    };
+    registered?;
 
     let output = writer.output();
     ensure_contains(
@@ -270,7 +275,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::warn!(target: "fmt_contracts::compact", request_id = "abc", "hello compact");
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains(
@@ -311,7 +316,7 @@ mod tests {
       let span = tracing::info_span!("compact_parent", compact_field = "zeta");
       let _entered = span.enter();
       tracing::info!(target: "fmt_contracts::compact_full", event_field = 9_u64, "compact full event");
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains(
@@ -363,7 +368,7 @@ mod tests {
       let span = tracing::info_span!("pretty_parent", request = "gamma");
       let _entered = span.enter();
       tracing::warn!(status = 503_u64, "pretty child");
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains(
@@ -402,7 +407,7 @@ mod tests {
       tracing::info!(target: "fmt_contracts::pretty_levels", "pretty info");
       tracing::warn!(target: "fmt_contracts::pretty_levels", "pretty warn");
       tracing::error!(target: "fmt_contracts::pretty_levels", "pretty error");
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains(
@@ -450,7 +455,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!(target: "fmt_contracts::line_only", "line-only pretty event");
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains(
@@ -489,7 +494,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::warn!(target: "fmt_contracts::source_thread", "source and thread context");
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains(
@@ -533,7 +538,7 @@ mod tests {
         parent_field = "theta"
       );
       tracing::warn!(parent: parent.id(), child_field = 204_u64, "explicit parent pretty event");
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains(
@@ -609,7 +614,7 @@ mod tests {
       };
       let error_ref: &(dyn Error + 'static) = &error;
       tracing::error!(error = error_ref, "pretty error event");
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains(
@@ -648,7 +653,7 @@ mod tests {
 
     with_default(timed_subscriber, || {
       tracing::info!("timed event");
-    });
+    })?;
 
     let timed_output = timed_writer.output();
     ensure_contains(
@@ -670,7 +675,7 @@ mod tests {
 
     with_default(untimed_subscriber, || {
       tracing::info!("untimed event");
-    });
+    })?;
 
     let untimed_output = untimed_writer.output();
     ensure_lacks(
@@ -707,7 +712,7 @@ mod tests {
       let span = tracing::info_span!("custom_fields_parent", span_field = "phi");
       let _entered = span.enter();
       tracing::info!(event_field = 12_u64, "custom fields event");
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains(
@@ -750,7 +755,7 @@ mod tests {
         tracing::info!("inside lifecycle");
       };
       drop(span);
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains(
@@ -824,7 +829,7 @@ mod tests {
       let span = tracing::info_span!("json_parent", user = "ada");
       let _entered = span.enter();
       tracing::info!(target: "fmt_contracts::json", answer = 42_u64, "json child");
-    });
+    })?;
 
     let output = writer.output();
     let Some(first_line) = output.lines().next() else {
@@ -902,7 +907,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::warn!(target: "fmt_contracts::json_factory", factory_field = "factory", "json factory event");
-    });
+    })?;
 
     let output = writer.output();
     let Some(first_line) = output.lines().next() else {
@@ -949,7 +954,7 @@ mod tests {
       let span = tracing::info_span!("hidden_json_parent", user = "grace");
       let _entered = span.enter();
       tracing::info!(answer = 7_u64, "flattened json child");
-    });
+    })?;
 
     let output = writer.output();
     let Some(first_line) = output.lines().next() else {
@@ -997,7 +1002,7 @@ mod tests {
     let subscriber = tracing_subscriber::registry().with(layer);
     with_default(subscriber, || {
       tracing::info!("layer writer mutation");
-    });
+    })?;
 
     ensure_lacks(
       original_writer.output(),
@@ -1036,7 +1041,7 @@ mod tests {
         tracing::info!(event_field = "inside", "layer lifecycle event");
       };
       drop(span);
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains(
@@ -1146,7 +1151,7 @@ mod tests {
       let span = tracing::info_span!("layer_pretty_parent", pretty_field = "rho");
       let _entered = span.enter();
       tracing::warn!(status = 409_u64, "layer pretty event");
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains(
@@ -1186,7 +1191,7 @@ mod tests {
       let span = tracing::info_span!("hidden_layer_json_parent", user = "katherine");
       let _entered = span.enter();
       tracing::info!(answer = 11_u64, "flattened layer json child");
-    });
+    })?;
 
     let output = writer.output();
     let Some(first_line) = output.lines().next() else {
@@ -1223,7 +1228,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::error!(target: "fmt_contracts::ansi", "ansi-free event");
-    });
+    })?;
 
     let output = writer.output();
     ensure_contains((output).clone(), String::from("ansi-free event"), "event is written").map(drop)?;
@@ -1246,7 +1251,7 @@ mod tests {
     with_default(subscriber, || {
       tracing::info!("info route");
       tracing::error!("error route");
-    });
+    })?;
 
     let info_output = writer.info_output();
     let error_output = writer.error_output();

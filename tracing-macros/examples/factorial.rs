@@ -3,7 +3,7 @@
 
 use tracing::Level;
 use tracing::subscriber;
-use tracing::subscriber::SetGlobalDefaultError;
+use tracing::subscriber::GlobalDefaultError;
 use tracing_macros::dbg;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt;
@@ -18,7 +18,7 @@ fn factorial(n: u32) -> u32 {
   }
 }
 
-fn main() -> Result<(), SetGlobalDefaultError> {
+fn main() -> Result<(), GlobalDefaultError> {
   let subscriber = tracing_subscriber::registry()
     .with(EnvFilter::from_default_env().add_directive(Level::TRACE.into()))
     .with(fmt::Layer::new());

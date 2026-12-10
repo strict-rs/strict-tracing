@@ -225,11 +225,7 @@ impl StaticDirective {
       return false;
     }
 
-    if !self.field_names.is_empty() {
-      return false;
-    }
-
-    true
+    self.field_names.is_empty()
   }
 }
 
@@ -277,17 +273,8 @@ impl Match for StaticDirective {
       return false;
     }
 
-    if meta.is_event()
-      && !self.field_names.is_empty()
-      && !self
-        .field_names
-        .iter()
-        .all(|field_name| meta.fields().field(field_name).is_some())
-    {
-      return false;
-    }
-
-    true
+    // Events must carry every field named by the directive.
+    !meta.is_event() || self.field_names.iter().all(|field_name| meta.fields().field(field_name).is_some())
   }
 
   fn level(&self) -> &LevelFilter {

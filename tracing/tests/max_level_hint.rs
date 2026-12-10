@@ -6,7 +6,7 @@ mod tests {
   use std::sync::atomic::AtomicBool;
   use std::sync::atomic::Ordering;
 
-  use tracing_core::dispatcher;
+  use tracing::subscriber::GlobalDefaultError;
   use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
@@ -16,7 +16,7 @@ mod tests {
     Condition(#[from] strict_test_support::ConditionFailure),
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
-    ResultDispatcherSetGlobalDefaultError(#[from] strict_test_support::ResultFailure<dispatcher::SetGlobalDefaultError>),
+    ResultSubscriberGlobalDefaultError(#[from] strict_test_support::ResultFailure<GlobalDefaultError>),
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
     ResultSubscriberError(#[from] strict_test_support::ResultFailure<SubscriberError>),

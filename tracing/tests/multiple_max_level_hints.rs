@@ -11,6 +11,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -93,7 +96,7 @@ mod tests {
       .only()
       .run_with_handle();
 
-    let dispatch1 = tracing::Dispatch::new(subscriber1);
+    let dispatch1 = tracing::Dispatch::new(subscriber1)?;
 
     with_default(&dispatch1, do_events);
     ensure_ok(handle1.finished(), "mock expectations should finish")?;
@@ -103,7 +106,7 @@ mod tests {
     )
     .map(drop)?;
 
-    let dispatch2 = tracing::Dispatch::new(subscriber2);
+    let dispatch2 = tracing::Dispatch::new(subscriber2)?;
     with_default(&dispatch2, do_events);
     ensure_ok(handle2.finished(), "mock expectations should finish")?;
     ensure(

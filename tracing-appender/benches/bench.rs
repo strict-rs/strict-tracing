@@ -7,10 +7,11 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use criterion::Criterion;
-use criterion::criterion_group;
-use criterion::criterion_main;
+use tracing::Dispatch;
 use tracing::Level;
+use tracing::dispatcher;
 use tracing::event;
+use tracing::subscriber::SubscriberError;
 use tracing::subscriber::with_default;
 use tracing_appender::non_blocking;
 use tracing_subscriber::fmt::MakeWriter;
@@ -53,23 +54,40 @@ fn record_events(iters: u64) {
   }
 }
 
+/// A thread that installs its own subscriber and records the measured events.
+type WriterThread = JoinHandle<Result<(), SubscriberError>>;
+
+/// Waits for the writer threads and keeps a registration error that one of them returned.
+fn join_writers(handles: Vec<WriterThread>, registration: &mut Result<(), SubscriberError>) {
+  for handle in handles {
+    if let Ok(Err(error)) = handle.join() {
+      *registration = Err(error);
+    }
+  }
+}
+
 /// Registers synchronous writer benchmarks.
+///
+/// Returns an error if a benchmark subscriber cannot be registered as a dispatcher.
 #[allow(
   clippy::single_call_fn,
-  reason = "Criterion macro registration requires named benchmark functions"
+  reason = "names the synchronous writer benchmark group in the entry point"
 )]
-fn synchronous_benchmark(criterion: &mut Criterion) {
+fn synchronous_benchmark(criterion: &mut Criterion) -> Result<(), SubscriberError> {
   let mut group = criterion.benchmark_group("synchronous");
+  let single_thread = Dispatch::new(tracing_subscriber::fmt().with_writer(NoOpWriter::new()).finish())?;
   let _single_thread_benchmark = group.bench_function("single_thread", |bencher| {
-    let subscriber = tracing_subscriber::fmt().with_writer(NoOpWriter::new());
-    with_default(subscriber.finish(), || {
+    dispatcher::with_default(&single_thread, || {
       bencher.iter(|| event!(Level::INFO, "event"));
     });
   });
 
+  // The writer threads register their subscribers inside the timed closure, which can only
+  // return a duration, so a registration error is kept here and returned afterwards.
+  let mut registration = Ok(());
   let _multiple_writers_benchmark = group.bench_function("multiple_writers", |bencher| {
     bencher.iter_custom(|iters| {
-      let mut handles: Vec<JoinHandle<()>> = Vec::new();
+      let mut handles: Vec<WriterThread> = Vec::new();
 
       let start = Instant::now();
 
@@ -78,45 +96,48 @@ fn synchronous_benchmark(criterion: &mut Criterion) {
 
       handles.push(thread::spawn(move || {
         let subscriber = tracing_subscriber::fmt().with_writer(make_writer);
-        with_default(subscriber.finish(), || record_events(iters));
+        with_default(subscriber.finish(), || record_events(iters))
       }));
 
       handles.push(thread::spawn(move || {
         let subscriber = tracing_subscriber::fmt().with_writer(cloned_make_writer);
-        with_default(subscriber.finish(), || record_events(iters));
+        with_default(subscriber.finish(), || record_events(iters))
       }));
 
-      for handle in handles {
-        let _join_result = handle.join();
-      }
+      join_writers(handles, &mut registration);
 
       start.elapsed()
     });
   });
+  registration
 }
 
 /// Registers non-blocking writer benchmarks.
+///
+/// Returns an error if a benchmark subscriber cannot be registered as a dispatcher.
 #[allow(
   clippy::single_call_fn,
-  reason = "Criterion macro registration requires named benchmark functions"
+  reason = "names the non-blocking writer benchmark group in the entry point"
 )]
-fn non_blocking_benchmark(criterion: &mut Criterion) {
+fn non_blocking_benchmark(criterion: &mut Criterion) -> Result<(), SubscriberError> {
   let mut group = criterion.benchmark_group("non_blocking");
 
+  let (single_thread_writer, _single_thread_guard) = non_blocking(NoOpWriter::new());
+  let single_thread = Dispatch::new(tracing_subscriber::fmt().with_writer(single_thread_writer).finish())?;
   let _single_thread_benchmark = group.bench_function("single_thread", |bencher| {
-    let (non_blocking, _guard) = non_blocking(NoOpWriter::new());
-    let subscriber = tracing_subscriber::fmt().with_writer(non_blocking);
-
-    with_default(subscriber.finish(), || {
+    dispatcher::with_default(&single_thread, || {
       bencher.iter(|| event!(Level::INFO, "event"));
     });
   });
 
+  // The writer threads register their subscribers inside the timed closure, which can only
+  // return a duration, so a registration error is kept here and returned afterwards.
+  let mut registration = Ok(());
   let _multiple_writers_benchmark = group.bench_function("multiple_writers", |bencher| {
     bencher.iter_custom(|iters| {
       let (non_blocking, _guard) = non_blocking(NoOpWriter::new());
 
-      let mut handles: Vec<JoinHandle<()>> = Vec::new();
+      let mut handles: Vec<WriterThread> = Vec::new();
 
       let start = Instant::now();
 
@@ -124,22 +145,29 @@ fn non_blocking_benchmark(criterion: &mut Criterion) {
 
       handles.push(thread::spawn(move || {
         let subscriber = tracing_subscriber::fmt().with_writer(non_blocking);
-        with_default(subscriber.finish(), || record_events(iters));
+        with_default(subscriber.finish(), || record_events(iters))
       }));
 
       handles.push(thread::spawn(move || {
         let subscriber = tracing_subscriber::fmt().with_writer(cloned_make_writer);
-        with_default(subscriber.finish(), || record_events(iters));
+        with_default(subscriber.finish(), || record_events(iters))
       }));
 
-      for handle in handles {
-        let _join_result = handle.join();
-      }
+      join_writers(handles, &mut registration);
 
       start.elapsed()
     });
   });
+  registration
 }
 
-criterion_group!(benches, synchronous_benchmark, non_blocking_benchmark);
-criterion_main!(benches);
+/// Runs the appender benchmarks.
+fn main() -> Result<(), SubscriberError> {
+  {
+    let mut criterion = Criterion::default().configure_from_args();
+    synchronous_benchmark(&mut criterion)?;
+    non_blocking_benchmark(&mut criterion)?;
+    criterion.final_summary();
+  };
+  Ok(())
+}

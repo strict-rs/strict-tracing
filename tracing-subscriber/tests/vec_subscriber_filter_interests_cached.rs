@@ -11,6 +11,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -103,7 +106,7 @@ mod tests {
     )
     .map(drop)?;
 
-    let _subscriber = set_default(subscriber);
+    let _subscriber = set_default(subscriber)?;
 
     events();
     ensure_cached_counts(&seen_info, "INFO subscriber interests are cached after first event set")?;

@@ -8,6 +8,7 @@ use pin_project_lite::pin_project;
 
 use crate::dispatcher;
 use crate::dispatcher::Dispatch;
+use crate::dispatcher::TryIntoDispatch;
 use crate::span::Span;
 
 /// Attaches spans to a [`std::future::Future`].
@@ -131,16 +132,24 @@ pub trait WithSubscriber: Sized {
   /// The attached [`Subscriber`] will be set as the [default] when the returned
   /// [`Future`] is polled.
   ///
+  /// The argument is a [`Subscriber`], which is registered here, or a [`Dispatch`], which
+  /// already is.
+  ///
+  /// # Errors
+  ///
+  /// Returns the subscriber's error if it cannot be registered as a dispatcher. A
+  /// [`Dispatch`] cannot fail here: its error type is [`Infallible`].
+  ///
   /// # Examples
   ///
   /// ```
   /// # use tracing::subscriber::NoSubscriber as MySubscriber;
   /// # use tracing::subscriber::NoSubscriber as MyOtherSubscriber;
-  /// # async fn docs() {
+  /// # async fn docs() -> Result<(), tracing::subscriber::SubscriberError> {
   /// use tracing::instrument::WithSubscriber;
   ///
   /// // Set the default `Subscriber`
-  /// let _default = tracing::subscriber::set_default(MySubscriber::default());
+  /// let _default = tracing::subscriber::set_default(MySubscriber::default())?;
   ///
   /// tracing::info!("this event will be recorded by the default `Subscriber`");
   ///
@@ -153,25 +162,27 @@ pub trait WithSubscriber: Sized {
   ///
   /// future
   ///   // Attach the other `Subscriber` to the future before awaiting it
-  ///   .with_subscriber(other_subscriber)
+  ///   .with_subscriber(other_subscriber)?
   ///   .await;
   ///
   /// // Once the future has completed, we return to the default `Subscriber`.
   /// tracing::info!("this event will be recorded by the default `Subscriber`");
+  /// # Ok(())
   /// # }
   /// ```
   ///
   /// [`Subscriber`]: super::Subscriber
   /// [default]: dispatcher#setting-the-default-subscriber
   /// [`Future`]: std::future::Future
-  fn with_subscriber<S>(self, subscriber: S) -> WithDispatch<Self>
+  /// [`Infallible`]: core::convert::Infallible
+  fn with_subscriber<S>(self, subscriber: S) -> Result<WithDispatch<Self>, S::Error>
   where
-    S: Into<Dispatch>,
+    S: TryIntoDispatch,
   {
-    WithDispatch {
+    Ok(WithDispatch {
       inner:      self,
-      dispatcher: subscriber.into(),
-    }
+      dispatcher: subscriber.try_into_dispatch()?,
+    })
   }
 
   /// Attaches the current [default] [`Subscriber`] to this type, returning a
@@ -190,12 +201,12 @@ pub trait WithSubscriber: Sized {
   /// #     pub(super) fn spawn(_: impl std::future::Future) {}
   /// # }
   /// # use tracing::subscriber::NoSubscriber as MySubscriber;
-  /// # async fn docs() {
+  /// # async fn docs() -> Result<(), tracing::subscriber::SubscriberError> {
   /// use tracing::instrument::WithSubscriber;
   ///
   /// // Using `set_default` (rather than `set_global_default`) sets the
   /// // default `Subscriber` for *this* thread only.
-  /// let _default = tracing::subscriber::set_default(MySubscriber::default());
+  /// let _default = tracing::subscriber::set_default(MySubscriber::default())?;
   ///
   /// let future = async {
   ///   // ...
@@ -210,6 +221,7 @@ pub trait WithSubscriber: Sized {
   /// // propagated to the spawned task, regardless of where it executes:
   /// # let future = async { };
   /// tokio::spawn(future.with_current_subscriber());
+  /// # Ok(())
   /// # }
   /// ```
   /// [`Subscriber`]: super::Subscriber

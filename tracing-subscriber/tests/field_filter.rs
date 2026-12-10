@@ -9,6 +9,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
     ResultSubscriberError(#[from] strict_test_support::ResultFailure<SubscriberError>),
@@ -44,7 +47,7 @@ mod tests {
       tracing::info!(thing = 1);
       tracing::debug!(thing = 2);
       tracing::trace!(thing = 3);
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -82,7 +85,7 @@ mod tests {
       tracing::trace_span!("span3", enabled = true, answer = 42).in_scope(|| {
         tracing::debug!(something = 2);
       });
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -114,7 +117,7 @@ mod tests {
       });
 
       tracing::debug!("i'm also disabled");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())

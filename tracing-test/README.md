@@ -29,14 +29,14 @@ structured, event-based diagnostic information. `tracing-test` provides
 some reusable tools to aid in testing, but that are only intended for
 internal use. For mocks and expectations, see [`tracing-mock`].
 
-*Compiler support: [requires `rustc` 1.96+][msrv]*
+*Compiler support: [requires `rustc` 1.100+][msrv]*
 
 [msrv]: #supported-rust-versions
 
 ## Supported Rust Versions
 
 Tracing is built against the latest stable release. The minimum supported
-version is 1.96. The current Tracing version is not guaranteed to build on Rust
+version is 1.100. The current Tracing version is not guaranteed to build on Rust
 versions earlier than the minimum supported version.
 
 Tracing follows the same compiler support policies as the rest of the Tokio

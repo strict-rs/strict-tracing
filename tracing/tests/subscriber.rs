@@ -31,6 +31,9 @@ mod tests {
     /// Retains the native registration failure.
     #[error(transparent)]
     Registration(#[from] strict_test_support::OptionFailure<SubscriberError>),
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Dispatch(#[from] SubscriberError),
   }
 
   use strict_test_support::ensure;
@@ -121,7 +124,7 @@ mod tests {
       || {
         tracing::event!(Level::TRACE, foo = false);
       },
-    );
+    )?;
 
     ensure(
       !missing_enabled_field.load(Ordering::Relaxed),
@@ -159,7 +162,7 @@ mod tests {
       let from = "my span";
       let span = tracing::span!(Level::TRACE, "foo", bar = format_args!("hello from {from}"));
       span.in_scope(|| {});
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -198,11 +201,11 @@ mod tests {
       let from = "my span";
       let span = tracing::span!(Level::TRACE, "foo", bar = format_args!("hello from {from}"));
       span.in_scope(|| {});
-    });
+    })?;
 
     with_default(subscriber, || {
       tracing::info!("hello from my event");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -217,7 +220,7 @@ mod tests {
     with_default(subscriber, || {
       // Installing the boxed subscriber as the default dispatch must forward
       // `on_register_dispatch` through the `Box` to the wrapped mock.
-    });
+    })?;
 
     ensure_ok(handle.finished(), "boxed subscriber should observe on_register_dispatch")?;
     Ok(())
@@ -232,7 +235,7 @@ mod tests {
     with_default(subscriber, || {
       // Installing the arced subscriber as the default dispatch must forward
       // `on_register_dispatch` through the `Arc` to the wrapped mock.
-    });
+    })?;
 
     ensure_ok(handle.finished(), "arced subscriber should observe on_register_dispatch")?;
     Ok(())
@@ -312,7 +315,7 @@ mod tests {
       || {
         tracing::info!("send an event");
       },
-    );
+    )?;
 
     let error = ensure_some(handle.finished().err(), "dropped registration should surface as a mock failure")?;
     ensure_contains(

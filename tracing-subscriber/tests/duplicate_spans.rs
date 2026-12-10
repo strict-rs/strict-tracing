@@ -5,6 +5,19 @@
 mod tests {
 
   use strict_test_support::ConditionFailure;
+  use tracing::subscriber::SubscriberError;
+
+  /// Native failures from these behavioral checks.
+  #[derive(Debug, thiserror::Error)]
+  enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
+    /// A boolean expectation failed.
+    #[error(transparent)]
+    Condition(#[from] ConditionFailure),
+  }
+
   use strict_test_support::ensure;
   use tracing::Span;
   use tracing::subscriber::with_default;
@@ -12,7 +25,7 @@ mod tests {
   use tracing_subscriber::filter::EnvFilter;
 
   #[test]
-  fn duplicate_spans() -> Result<(), ConditionFailure> {
+  fn duplicate_spans() -> Result<(), TestError> {
     let subscriber = FmtSubscriber::builder()
       .with_env_filter(EnvFilter::new("[root]=debug"))
       .finish();
@@ -43,6 +56,7 @@ mod tests {
       drop(second_nested_root_guard);
       // root:
       ensure(root == Span::current(), "current span remains root after exiting nested root").map(drop)
-    })
+    })?
+    .map_err(TestError::from)
   }
 }

@@ -13,6 +13,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -49,6 +52,15 @@ mod tests {
     /// Retains the native subscriber failure.
     #[error(transparent)]
     Subscriber(#[from] strict_test_support::ResultFailure<SubscriberError>),
+    /// Retains both compared optional messages.
+    #[error(transparent)]
+    OptionalMessageComparison(#[from] strict_test_support::ComparisonFailure<Option<String>, Option<String>>),
+    /// Retains both compared subscriber errors.
+    #[error(transparent)]
+    ErrorComparison(#[from] strict_test_support::ComparisonFailure<SubscriberError, SubscriberError>),
+    /// Retains both compared subscriber results.
+    #[error(transparent)]
+    ResultComparison(#[from] strict_test_support::ComparisonFailure<SubscriberResult, SubscriberResult>),
     /// Retains the native downcast failure.
     #[error(transparent)]
     Downcast(#[from] strict_test_support::OptionFailure<SubscriberResult<bool>>),
@@ -61,6 +73,7 @@ mod tests {
   use strict_test_support::ensure_contains;
   use strict_test_support::ensure_eq;
   use strict_test_support::ensure_lacks;
+  use strict_test_support::ensure_ne;
   use strict_test_support::ensure_ok;
   use strict_test_support::ensure_some;
   use tracing_core::Dispatch;
@@ -79,7 +92,9 @@ mod tests {
   use tracing_core::field::Visit;
   use tracing_core::metadata::SourceLocation;
   use tracing_core::span;
+  use tracing_core::subscriber::IncompleteUpdate;
   use tracing_core::subscriber::Interest;
+  use tracing_core::subscriber::PerLayerFilterError;
   use tracing_core::subscriber::SubscriberError;
   use tracing_core::subscriber::SubscriberResult;
   use tracing_core::test_util::NoOpSubscriber;
@@ -242,13 +257,13 @@ mod tests {
   }
 
   /// Builds a recording dispatch and returns its shared hook counts.
-  fn recording_dispatch(enabled: bool) -> (Dispatch, Arc<HookCounts>) {
+  fn recording_dispatch(enabled: bool) -> Result<(Dispatch, Arc<HookCounts>), SubscriberError> {
     let counts = Arc::new(HookCounts::default());
     let dispatch = Dispatch::new(RecordingSubscriber {
       counts: Arc::clone(&counts),
       enabled,
-    });
-    (dispatch, counts)
+    })?;
+    Ok((dispatch, counts))
   }
 
   /// Visitor that records typed field observations.
@@ -524,7 +539,7 @@ mod tests {
 
   #[test]
   fn dispatch_debug_downcast_and_weak_lifetime_contracts() -> Result<(), TestError> {
-    let (dispatch, counts) = recording_dispatch(true);
+    let (dispatch, counts) = recording_dispatch(true)?;
     ensure(
       dispatch.is::<RecordingSubscriber>(),
       "dispatch reports its concrete subscriber type",
@@ -581,7 +596,7 @@ mod tests {
 
   #[test]
   fn dispatch_forwards_event_subscriber_hooks() -> Result<(), TestError> {
-    let (dispatch, counts) = recording_dispatch(true);
+    let (dispatch, counts) = recording_dispatch(true)?;
     let metadata = EVENT_CALLSITE.metadata();
     let fields = metadata.fields();
     let message = ensure_some(fields.field("message"), "message field exists")?;
@@ -636,7 +651,7 @@ mod tests {
 
   #[test]
   fn dispatch_forwards_span_recording_hooks() -> Result<(), TestError> {
-    let (dispatch, counts) = recording_dispatch(true);
+    let (dispatch, counts) = recording_dispatch(true)?;
     let span_metadata = SPAN_CALLSITE.metadata();
     let span_values = span_metadata.fields().value_set_all(&[]);
     let attrs = span::Attributes::new(span_metadata, &span_values);
@@ -670,7 +685,7 @@ mod tests {
 
   #[test]
   fn dispatch_forwards_span_lifecycle_hooks() -> Result<(), TestError> {
-    let (dispatch, counts) = recording_dispatch(true);
+    let (dispatch, counts) = recording_dispatch(true)?;
     let span_metadata = SPAN_CALLSITE.metadata();
     let span_values = span_metadata.fields().value_set_all(&[]);
     let attrs = span::Attributes::new(span_metadata, &span_values);
@@ -708,9 +723,9 @@ mod tests {
   fn subscriber_errors_and_trait_object_downcasts_are_stable() -> Result<(), TestError> {
     let error = SubscriberError::from_args(format_args!("subscriber failed: {}", "closed"));
     ensure_eq(
-      error.as_str().to_owned(),
-      "subscriber failed: closed",
-      "subscriber errors preserve formatted messages",
+      error.message().map(str::to_owned),
+      Some("subscriber failed: closed".to_owned()),
+      "message errors preserve formatted messages",
     )
     .map(drop)?;
     ensure_eq(
@@ -725,10 +740,37 @@ mod tests {
       "subscriber error debug includes messages",
     )
     .map(drop)?;
+    let incomplete = SubscriberError::from(IncompleteUpdate::of::<LevelFilter>());
+    ensure_eq(incomplete.message().map(str::to_owned), None, "typed errors have no stored message").map(drop)?;
     ensure_contains(
-      SubscriberError::lock_poisoned().to_string(),
-      String::from("subscriber synchronization lock is poisoned"),
-      "lock-poisoned errors use the public synchronization message",
+      incomplete.to_string(),
+      String::from("LevelFilter"),
+      "incomplete-update errors name the type of the affected value",
+    )
+    .map(drop)?;
+    ensure_eq(
+      incomplete.clone(),
+      SubscriberError::IncompleteUpdate(IncompleteUpdate::of::<LevelFilter>()),
+      "incomplete-update errors compare by the affected type",
+    )
+    .map(drop)?;
+    ensure_ne(
+      incomplete,
+      SubscriberError::IncompleteUpdate(IncompleteUpdate::of::<Level>()),
+      "incomplete updates to different types are different errors",
+    )
+    .map(drop)?;
+    let unregistered = SubscriberError::from(PerLayerFilterError::not_registered::<RecordingSubscriber>());
+    ensure_contains(
+      unregistered.to_string(),
+      String::from("RecordingSubscriber"),
+      "per-layer filter errors name the affected layer",
+    )
+    .map(drop)?;
+    ensure_ne(
+      unregistered,
+      SubscriberError::from(PerLayerFilterError::inside_reloadable::<RecordingSubscriber>()),
+      "the two per-layer filter failures are different errors",
     )
     .map(drop)?;
 
@@ -764,6 +806,50 @@ mod tests {
     ensure(
       plain.downcast_ref::<NoOpSubscriber<Primary>>().is_none(),
       "plain trait objects reject unrelated downcasts",
+    )
+    .map(drop)
+    .map_err(TestError::from)
+  }
+
+  #[test]
+  fn deliveries_to_several_receivers_keep_every_error() -> Result<(), TestError> {
+    let first = SubscriberError::new(format_args!("first receiver failed"));
+    let second = SubscriberError::new(format_args!("second receiver failed"));
+    let third = SubscriberError::from(IncompleteUpdate::of::<LevelFilter>());
+
+    ensure_eq(SubscriberError::both(Ok(()), Ok(())), Ok(()), "two successes are a success").map(drop)?;
+    ensure_eq(
+      SubscriberError::both(Err(first.clone()), Ok(())),
+      Err(first.clone()),
+      "one failure is returned as it is",
+    )
+    .map(drop)?;
+    ensure_eq(
+      SubscriberError::both(Ok(()), Err(second.clone())),
+      Err(second.clone()),
+      "a later failure is returned as it is",
+    )
+    .map(drop)?;
+    ensure_eq(
+      SubscriberError::both(Err(first.clone()), Err(second.clone())),
+      Err(SubscriberError::Several(Vec::from([first.clone(), second.clone()]))),
+      "two failures are both returned, in order",
+    )
+    .map(drop)?;
+    ensure_eq(
+      SubscriberError::all([Err(first.clone()), Ok(()), Err(second.clone()), Err(third.clone())]),
+      Err(SubscriberError::Several(Vec::from([first.clone(), second.clone(), third.clone()]))),
+      "combined failures are listed once each instead of nested",
+    )
+    .map(drop)?;
+    ensure_eq(SubscriberError::all([Ok(()), Ok(())]), Ok(()), "only successes are a success").map(drop)?;
+
+    let several = first.and(second).and(third);
+    ensure_eq(
+      several.to_string(),
+      "3 subscriber failures; first receiver failed; second receiver failed; an update to `tracing_core::metadata::LevelFilter` did not \
+       finish, so the value cannot be used until it is replaced or repaired",
+      "combined failures display every error",
     )
     .map(drop)
     .map_err(TestError::from)

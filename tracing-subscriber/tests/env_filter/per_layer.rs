@@ -7,6 +7,9 @@ use tracing_subscriber::filter;
 /// Native failures from these behavioral checks.
 #[derive(Debug, thiserror::Error)]
 enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
   /// Preserves the complete native failure and its inputs.
   #[error(transparent)]
   ResultSubscriberError(#[from] strict_test_support::ResultFailure<SubscriberError>),
@@ -33,7 +36,7 @@ fn level_filter_event() -> Result<(), TestError> {
     .run_with_handle();
 
   let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   tracing::trace!("this should be disabled");
   tracing::info!("this shouldn't be");
@@ -68,7 +71,7 @@ fn same_name_spans() -> Result<(), TestError> {
     .run_with_handle();
 
   let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   tracing::trace_span!("foo", bar = 1);
   tracing::trace_span!("foo", baz = 1);
@@ -90,7 +93,7 @@ fn level_filter_event_with_target() -> Result<(), TestError> {
     .run_with_handle();
 
   let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   tracing::trace!("this should be disabled");
   tracing::info!("this shouldn't be");
@@ -118,7 +121,7 @@ fn level_filter_event_with_target_and_span() -> Result<(), TestError> {
     .run_with_handle();
 
   let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   {
     let _span = tracing::info_span!(target: "stuff", "cool_span").entered();
@@ -151,7 +154,7 @@ fn not_order_dependent() -> Result<(), TestError> {
     .run_with_handle();
 
   let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   tracing::trace!("this should be disabled");
   tracing::info!("this shouldn't be");
@@ -183,7 +186,7 @@ fn add_directive_enables_event() -> Result<(), TestError> {
     .run_with_handle();
 
   let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   tracing::info!(target: "hello", "hello info");
   tracing::trace!(target: "hello", "hello trace");
@@ -234,7 +237,7 @@ fn span_name_filter_is_dynamic() -> Result<(), TestError> {
     .run_with_handle();
 
   let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   tracing::trace!("this should be disabled");
   tracing::info!("this shouldn't be");
@@ -290,7 +293,7 @@ fn multiple_dynamic_filters() -> Result<(), TestError> {
   };
 
   let subscriber = tracing_subscriber::registry().with(layer1).with(layer2);
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   tracing::info_span!("span1").in_scope(|| {
     tracing::debug!("hello from span 1");

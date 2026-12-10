@@ -13,6 +13,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
     ComparisonUsize(#[from] strict_test_support::ComparisonFailure<usize, usize>),
@@ -55,7 +58,7 @@ mod tests {
 
     let subscriber = tracing_subscriber::registry().with(none_layer).with(filter_fn_layer);
 
-    let _guard = set_default(subscriber);
+    let _guard = set_default(subscriber)?;
     for _ in 0..2 {
       tracing::debug!(target: "always_interesting", x="bar");
     }

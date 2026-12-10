@@ -19,7 +19,7 @@
 //! The `tracing` crate provides the APIs necessary for instrumenting libraries
 //! and applications to emit trace data.
 //!
-//! *Compiler support: [requires `rustc` 1.96+][msrv]*
+//! *Compiler support: [requires `rustc` 1.100+][msrv]*
 //!
 //! [msrv]: #supported-rust-versions
 //! # Core Concepts
@@ -629,14 +629,15 @@
 //! # impl FooSubscriber {
 //! #   fn new() -> Self { FooSubscriber }
 //! # }
-//! # fn main() {
+//! # fn main() -> Result<(), tracing::subscriber::SubscriberError> {
 //!
 //! let my_subscriber = FooSubscriber::new();
 //! # #[cfg(feature = "std")]
 //! tracing::subscriber::with_default(my_subscriber, || {
 //!     // Any trace events generated in this closure or by functions it calls
 //!     // will be collected by `my_subscriber`.
-//! })
+//! })?;
+//! # Ok(())
 //! # }
 //! ```
 //!
@@ -886,7 +887,7 @@
 //! ## Supported Rust Versions
 //!
 //! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.96. The current Tracing version is not guaranteed to build on
+//! version is 1.100. The current Tracing version is not guaranteed to build on
 //! Rust versions earlier than the minimum supported version.
 //!
 //! Tracing follows the same compiler support policies as the rest of the Tokio
@@ -1011,7 +1012,9 @@ pub mod __macro_support {
   use crate::Metadata;
   use crate::Span;
   pub use crate::callsite::Callsite;
+  use crate::dispatcher::Operation;
   use crate::dispatcher::get_default;
+  use crate::dispatcher::ok_or_report;
   use crate::field::Field;
   use crate::metadata::Kind;
   use crate::subscriber::Interest;
@@ -1025,7 +1028,28 @@ pub mod __macro_support {
   /// without warning.
   #[must_use]
   pub fn __is_enabled(meta: &Metadata<'static>, interest: Interest) -> bool {
-    interest.is_always() || get_default(|default| default.enabled(meta).unwrap_or_default())
+    interest.is_always() || __dispatch_enabled(meta)
+  }
+
+  /// Asks the current subscriber whether `meta` is enabled.
+  ///
+  /// A subscriber error counts as disabled and goes to
+  /// [`report_unreturned`](crate::dispatcher::report_unreturned).
+  ///
+  /// /!\ WARNING: This is *not* a stable API! /!\
+  ///
+  /// This function, and all code contained in the `__macro_support` module, is
+  /// a *private* API of `tracing`. It is exposed publicly because it is used
+  /// by the `tracing` macros, but it is not part of the stable versioned API.
+  /// Breaking changes to this module may occur in small-numbered versions
+  /// without warning.
+  #[must_use]
+  #[allow(
+    clippy::single_call_fn,
+    reason = "the `enabled!` macro expands to a call of this in the crate that uses the macro"
+  )]
+  pub fn __dispatch_enabled(meta: &Metadata<'static>) -> bool {
+    get_default(|default| ok_or_report(Operation::Enabled, default.enabled(meta)).unwrap_or(false))
   }
 
   /// Constructs a disabled macro span that retains callsite metadata.

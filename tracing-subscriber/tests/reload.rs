@@ -7,10 +7,14 @@ mod tests {
   use std::sync::atomic::AtomicUsize;
   use std::sync::atomic::Ordering;
 
+  use tracing_core::subscriber::SubscriberError;
   use tracing_subscriber::reload;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
     ComparisonLevelFilter(#[from] strict_test_support::ComparisonFailure<LevelFilter, LevelFilter>),
@@ -128,7 +132,7 @@ mod tests {
 
     let (layer, handle) = Layer::new(Filter::One);
 
-    let subscriber = Dispatch::new(layer.with_subscriber(NopSubscriber));
+    let subscriber = Dispatch::new(layer.with_subscriber(NopSubscriber))?;
 
     with_default(&subscriber, || -> Result<(), TestError> {
       ensure_eq(FILTER1_CALLS.load(Ordering::SeqCst), 0, "first reload layer starts with no calls").map(drop)?;
@@ -215,7 +219,7 @@ mod tests {
 
     let (filter, handle) = Layer::new(Filter::One);
 
-    let dispatcher = Dispatch::new(tracing_subscriber::registry().with(NopLayer.with_filter(filter)));
+    let dispatcher = Dispatch::new(tracing_subscriber::registry().with(NopLayer.with_filter(filter)))?;
 
     with_default(&dispatcher, || -> Result<(), TestError> {
       ensure_eq(FILTER1_CALLS.load(Ordering::SeqCst), 0, "first reload filter starts with no calls").map(drop)?;

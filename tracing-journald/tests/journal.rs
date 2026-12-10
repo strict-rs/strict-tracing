@@ -7,13 +7,16 @@ mod tests {
   use std::io;
   use std::process;
   use std::process::Command;
-  use std::thread;
   use std::time::Duration;
 
   use serde::Deserialize;
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -45,6 +48,7 @@ mod tests {
   use strict_test_support::ensure_eq;
   use strict_test_support::ensure_ok;
   use strict_test_support::ensure_some;
+  use strict_test_support::polling::poll_while;
   use tracing::debug;
   use tracing::error;
   use tracing::info;
@@ -97,7 +101,7 @@ mod tests {
     }
 
     let sub = Registry::default().with(layer);
-    with_default(sub, f)
+    with_default(sub, f)?
   }
 
   #[derive(Debug, PartialEq, Deserialize)]
@@ -131,25 +135,6 @@ mod tests {
         Self::Array(_) => false,
       }
     }
-  }
-
-  /// Retry `f` 30 times 100ms apart, i.e. a total of three seconds.
-  #[allow(
-    clippy::single_call_fn,
-    reason = "journald integration tests need a named polling boundary for eventual journal visibility"
-  )]
-  fn retry<T>(f: impl Fn() -> Option<T>) -> Result<T, OptionFailure<T>> {
-    let attempts = 30;
-    let interval = Duration::from_millis(100);
-    let mut observed = None;
-    for _attempt in 0..attempts {
-      observed = f();
-      if observed.is_some() {
-        break;
-      }
-      thread::sleep(interval);
-    }
-    ensure_some(observed, "journal entry should become visible")
   }
 
   /// Read from journal with `journalctl`.
@@ -195,12 +180,14 @@ mod tests {
     retry_read_one_line_from_namespace(JournalNamespace::User, testname)
   }
 
+  /// Poll every 100ms, for up to three seconds, until exactly one entry is visible.
   fn retry_read_one_line_from_namespace(namespace: JournalNamespace, testname: &str) -> Result<HashMap<String, Field>, TestError> {
-    retry(|| {
+    let probe = || {
       let mut messages = read_from_journal(namespace, testname).ok()?;
       if messages.len() == 1 { messages.pop() } else { None }
-    })
-    .map_err(TestError::from)
+    };
+    let observed = poll_while(Duration::from_secs(3), Duration::from_millis(100), probe, Option::is_none);
+    ensure_some(observed.into_iter().flatten().next(), "journal entry should become visible").map_err(TestError::from)
   }
 
   fn field<'a>(message: &'a HashMap<String, Field>, name: &'static str) -> Result<&'a Field, TestError> {

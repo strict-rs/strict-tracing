@@ -9,7 +9,7 @@
 //! validated as the code under test is run.
 //!
 //! ```no_run
-//! # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing_mock::expect;
 //! use tracing_mock::layer;
 //! use tracing_subscriber::Layer;
@@ -17,15 +17,15 @@
 //! use tracing_subscriber::util::SubscriberInitExt;
 //!
 //! let (layer, handle) = layer::mock()
-//!     // Expect a single event with a specified message
-//!     .event(expect::event().with_fields(expect::msg("droids")))
-//!     .run_with_handle();
+//!   // Expect a single event with a specified message
+//!   .event(expect::event().with_fields(expect::msg("droids")))
+//!   .run_with_handle();
 //!
 //! // Use `set_default` to apply the `MockSubscriber` until the end
 //! // of the current scope (when the guard `_subscriber` is dropped).
 //! let _subscriber = tracing_subscriber::registry()
 //!   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-//!   .set_default();
+//!   .set_default()?;
 //!
 //! // These *are* the droids we are looking for
 //! tracing::info!("droids");
@@ -41,7 +41,7 @@
 //! their respective fields:
 //!
 //! ```no_run
-//! # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing_mock::expect;
 //! use tracing_mock::layer;
 //! use tracing_subscriber::Layer;
@@ -50,22 +50,22 @@
 //!
 //! let span = expect::span().named("my_span");
 //! let (layer, handle) = layer::mock()
-//!     // Enter a matching span
-//!     .enter(&span)
-//!     // Record an event with message "collect parting message"
-//!     .event(expect::event().with_fields(expect::msg("say hello")))
-//!     // Exit a matching span
-//!     .exit(&span)
-//!     // Expect no further messages to be recorded
-//!     .only()
-//!     // Return the layer and handle
-//!     .run_with_handle();
+//!   // Enter a matching span
+//!   .enter(&span)
+//!   // Record an event with message "collect parting message"
+//!   .event(expect::event().with_fields(expect::msg("say hello")))
+//!   // Exit a matching span
+//!   .exit(&span)
+//!   // Expect no further messages to be recorded
+//!   .only()
+//!   // Return the layer and handle
+//!   .run_with_handle();
 //!
 //! // Use `set_default` to apply the `MockLayers` until the end
 //! // of the current scope (when the guard `_subscriber` is dropped).
 //! let _subscriber = tracing_subscriber::registry()
 //!   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-//!   .set_default();
+//!   .set_default()?;
 //!
 //! {
 //!   let span = tracing::trace_span!("my_span", greeting = "hello world",);
@@ -140,13 +140,13 @@ use crate::ancestry::HasAncestry;
 use crate::ancestry::get_ancestry;
 use crate::event::ExpectedEvent;
 use crate::expect::Expect;
-use crate::failure::ExpectationError;
-use crate::failure::ExpectationResult;
-use crate::failure::SharedFailures;
+use crate::expect::ExpectationError;
+use crate::expect::ExpectationResult;
 use crate::span::ActualSpan;
 use crate::span::ExpectedSpan;
 use crate::span::NewSpan;
 use crate::subscriber::MockHandle;
+use crate::subscriber::SharedFailures;
 
 /// Create a [`MockLayerBuilder`] used to construct a
 /// [`MockLayer`].
@@ -157,7 +157,7 @@ use crate::subscriber::MockHandle;
 /// # Examples
 ///
 /// ```no_run
-/// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// use tracing_mock::expect;
 /// use tracing_mock::layer;
 /// use tracing_subscriber::Layer;
@@ -166,22 +166,22 @@ use crate::subscriber::MockHandle;
 ///
 /// let span = expect::span().named("my_span");
 /// let (layer, handle) = layer::mock()
-///     // Enter a matching span
-///     .enter(&span)
-///     // Record an event with message "collect parting message"
-///     .event(expect::event().with_fields(expect::msg("say hello")))
-///     // Exit a matching span
-///     .exit(&span)
-///     // Expect no further messages to be recorded
-///     .only()
-///     // Return the subscriber and handle
-///     .run_with_handle();
+///   // Enter a matching span
+///   .enter(&span)
+///   // Record an event with message "collect parting message"
+///   .event(expect::event().with_fields(expect::msg("say hello")))
+///   // Exit a matching span
+///   .exit(&span)
+///   // Expect no further messages to be recorded
+///   .only()
+///   // Return the subscriber and handle
+///   .run_with_handle();
 ///
 /// // Use `set_default` to apply the `MockSubscriber` until the end
 /// // of the current scope (when the guard `_subscriber` is dropped).
 /// let _subscriber = tracing_subscriber::registry()
 ///   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-///   .set_default();
+///   .set_default()?;
 ///
 /// {
 ///   let span = tracing::trace_span!("my_span", greeting = "hello world",);
@@ -206,7 +206,7 @@ use crate::subscriber::MockHandle;
 pub fn mock() -> MockLayerBuilder {
   MockLayerBuilder {
     expected: VecDeque::default(),
-    name:     thread::current().name().map(String::from).unwrap_or_default(),
+    name:     thread::current().name().map_or_default(String::from),
   }
 }
 
@@ -224,7 +224,7 @@ pub fn mock() -> MockLayerBuilder {
 /// The example from [`MockLayerBuilder::named`] could be rewritten as:
 ///
 /// ```
-/// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// use tracing_mock::expect;
 /// use tracing_mock::layer;
 /// use tracing_subscriber::Layer;
@@ -237,11 +237,11 @@ pub fn mock() -> MockLayerBuilder {
 ///
 /// let _subscriber = tracing_subscriber::registry()
 ///   .with(layer_2.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-///   .set_default();
+///   .set_default()?;
 /// {
 ///   let _subscriber = tracing_subscriber::registry()
 ///     .with(layer_1.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-///     .set_default();
+///     .set_default()?;
 ///
 ///   tracing::info!("a");
 /// }
@@ -322,7 +322,7 @@ impl MockLayerBuilder {
   /// event, the test will fail:
   ///
   /// ```no_run
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -335,11 +335,11 @@ impl MockLayerBuilder {
   ///
   /// let _subscriber = tracing_subscriber::registry()
   ///   .with(layer_2.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///   .set_default();
+  ///   .set_default()?;
   /// {
   ///   let _subscriber = tracing_subscriber::registry()
   ///     .with(layer_1.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///     .set_default();
+  ///     .set_default()?;
   ///
   ///   tracing::info!("a");
   /// }
@@ -391,7 +391,7 @@ impl MockLayerBuilder {
   /// # Examples
   ///
   /// ```no_run
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -402,7 +402,7 @@ impl MockLayerBuilder {
   ///
   /// let _subscriber = tracing_subscriber::registry()
   ///   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///   .set_default();
+  ///   .set_default()?;
   ///
   /// tracing::info!("event");
   ///
@@ -414,7 +414,7 @@ impl MockLayerBuilder {
   /// A span is entered before the event, causing the test to fail:
   ///
   /// ```no_run
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -425,7 +425,7 @@ impl MockLayerBuilder {
   ///
   /// let _subscriber = tracing_subscriber::registry()
   ///   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///   .set_default();
+  ///   .set_default()?;
   ///
   /// let span = tracing::info_span!("span");
   /// let _guard = span.enter();
@@ -461,7 +461,7 @@ impl MockLayerBuilder {
   /// # Examples
   ///
   /// ```no_run
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -476,7 +476,7 @@ impl MockLayerBuilder {
   ///
   /// let _subscriber = tracing_subscriber::registry()
   ///   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///   .set_default();
+  ///   .set_default()?;
   ///
   /// _ = tracing::info_span!("the span we're testing", testing = "yes");
   ///
@@ -534,7 +534,7 @@ impl MockLayerBuilder {
   /// # Examples
   ///
   /// ```no_run
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -546,7 +546,7 @@ impl MockLayerBuilder {
   ///
   /// let _subscriber = tracing_subscriber::registry()
   ///   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///   .set_default();
+  ///   .set_default()?;
   ///
   /// {
   ///   let span = tracing::info_span!("the span we're testing");
@@ -605,7 +605,7 @@ impl MockLayerBuilder {
   /// # Examples
   ///
   /// ```no_run
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -617,7 +617,7 @@ impl MockLayerBuilder {
   ///
   /// let _subscriber = tracing_subscriber::registry()
   ///   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///   .set_default();
+  ///   .set_default()?;
   /// {
   ///   let span = tracing::info_span!("the span we're testing");
   ///   let _entered = span.enter();
@@ -672,7 +672,7 @@ impl MockLayerBuilder {
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -684,7 +684,7 @@ impl MockLayerBuilder {
   ///
   /// let _subscriber = tracing_subscriber::registry()
   ///   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///   .set_default();
+  ///   .set_default()?;
   ///
   /// _ = tracing::info_span!("the span we're testing");
   ///
@@ -716,7 +716,7 @@ impl MockLayerBuilder {
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -727,7 +727,7 @@ impl MockLayerBuilder {
   ///
   /// let _subscriber = tracing_subscriber::registry()
   ///   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///   .set_default();
+  ///   .set_default()?;
   ///
   /// // The layer's on_register_dispatch was called when the subscriber was set as default
   ///
@@ -741,7 +741,7 @@ impl MockLayerBuilder {
   /// then the expectation will fail.
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// # use std::marker::PhantomData;
   ///
   /// # use tracing::{Event, Subscriber};
@@ -781,7 +781,7 @@ impl MockLayerBuilder {
   ///   _pd:   PhantomData::<_>,
   /// };
   ///
-  /// let subscriber = tracing_subscriber::registry().with(wrap_layer).set_default();
+  /// let subscriber = tracing_subscriber::registry().with(wrap_layer).set_default()?;
   ///
   /// // The layer's on_register_dispatch is called when the subscriber is set as default
   /// drop(subscriber);
@@ -818,7 +818,7 @@ impl MockLayerBuilder {
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::Level;
   /// use tracing::level_filters::STATIC_MAX_LEVEL;
   /// use tracing_mock::expect;
@@ -849,7 +849,7 @@ impl MockLayerBuilder {
   ///       meta.fields().field("expect_when_example").is_some()
   ///     })),
   ///   )
-  ///   .set_default();
+  ///   .set_default()?;
   ///
   /// tracing::info!(expect_when_example = true, "always recorded");
   /// tracing::trace!(
@@ -881,7 +881,7 @@ impl MockLayerBuilder {
   /// expect a single event, but receive three:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -892,7 +892,7 @@ impl MockLayerBuilder {
   ///
   /// let _subscriber = tracing_subscriber::registry()
   ///   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///   .set_default();
+  ///   .set_default()?;
   ///
   /// tracing::info!("a");
   /// tracing::info!("b");
@@ -906,7 +906,7 @@ impl MockLayerBuilder {
   /// After including `only`, the test will fail:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -917,7 +917,7 @@ impl MockLayerBuilder {
   ///
   /// let _subscriber = tracing_subscriber::registry()
   ///   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///   .set_default();
+  ///   .set_default()?;
   ///
   /// tracing::info!("a");
   /// tracing::info!("b");
@@ -952,7 +952,7 @@ impl MockLayerBuilder {
   /// codebase:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::Subscriber;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -995,7 +995,7 @@ impl MockLayerBuilder {
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -1006,7 +1006,7 @@ impl MockLayerBuilder {
   ///
   /// let _subscriber = tracing_subscriber::registry()
   ///   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///   .set_default();
+  ///   .set_default()?;
   ///
   /// tracing::info!("event");
   ///
@@ -1314,6 +1314,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -1347,7 +1350,7 @@ mod tests {
       .only()
       .run_with_handle();
 
-    let registry_guard = set_default(tracing_subscriber::registry().with(layer));
+    let registry_guard = set_default(tracing_subscriber::registry().with(layer))?;
     tracing::info!("recorded");
     drop(registry_guard);
 
@@ -1360,7 +1363,7 @@ mod tests {
       .expect_when(true, |builder| builder.event(expect::event()))
       .run_with_handle();
 
-    let registry_guard = set_default(tracing_subscriber::registry().with(layer));
+    let registry_guard = set_default(tracing_subscriber::registry().with(layer))?;
     drop(registry_guard);
 
     ensure(
@@ -1378,7 +1381,7 @@ mod tests {
       .only()
       .run_with_handle();
 
-    let registry_guard = set_default(tracing_subscriber::registry().with(layer));
+    let registry_guard = set_default(tracing_subscriber::registry().with(layer))?;
     drop(registry_guard);
 
     ensure_ok(handle.finished(), "a disabled expect_when adds no expectations").map_err(TestError::from)
@@ -1391,7 +1394,7 @@ mod tests {
       .only()
       .run_with_handle();
 
-    let registry_guard = set_default(tracing_subscriber::registry().with(layer));
+    let registry_guard = set_default(tracing_subscriber::registry().with(layer))?;
     tracing::info!("beyond the script");
     drop(registry_guard);
 
@@ -1407,7 +1410,7 @@ mod tests {
   fn only_rejects_extra_notifications() -> Result<(), TestError> {
     let (layer, handle) = mock().event(expect::event()).only().run_with_handle();
 
-    let registry_guard = set_default(tracing_subscriber::registry().with(layer));
+    let registry_guard = set_default(tracing_subscriber::registry().with(layer))?;
     tracing::info!("expected");
     tracing::info!("extra");
     drop(registry_guard);
@@ -1424,7 +1427,7 @@ mod tests {
       .with_fields(expect::field("answer").with_value(&42_i64));
     let (layer, handle) = mock().new_span(expected_span).run_with_handle();
 
-    let registry_guard = set_default(tracing_subscriber::registry().with(layer));
+    let registry_guard = set_default(tracing_subscriber::registry().with(layer))?;
     let _span = tracing::info_span!("layer_span", answer = 7_i64);
     drop(registry_guard);
 
@@ -1437,7 +1440,7 @@ mod tests {
   fn on_register_dispatch_expectation_matches_default_registration() -> Result<(), TestError> {
     let (layer, handle) = mock().on_register_dispatch().only().run_with_handle();
 
-    let registry_guard = set_default(tracing_subscriber::registry().with(layer));
+    let registry_guard = set_default(tracing_subscriber::registry().with(layer))?;
     drop(registry_guard);
 
     ensure_ok(handle.finished(), "layer observes on_register_dispatch when registered as default").map_err(TestError::from)
@@ -1456,7 +1459,7 @@ mod tests {
       .only()
       .run_with_handle();
 
-    let registry_guard = set_default(tracing_subscriber::registry().with(layer));
+    let registry_guard = set_default(tracing_subscriber::registry().with(layer))?;
     let layer_span = tracing::info_span!("layer_scope_span");
     layer_span.in_scope(|| {
       tracing::info!("scoped layer event");
@@ -1472,7 +1475,7 @@ mod tests {
     let event = expect::event().in_scope([expect::span().named("missing_scope_span")]);
     let (layer, handle) = mock().event(event).run_with_handle();
 
-    let registry_guard = set_default(tracing_subscriber::registry().with(layer));
+    let registry_guard = set_default(tracing_subscriber::registry().with(layer))?;
     tracing::info!("unscoped layer event");
     drop(registry_guard);
 
@@ -1485,7 +1488,7 @@ mod tests {
   fn layer_record_and_follows_from_hooks_report_unsupported_notifications() -> Result<(), TestError> {
     let (layer, handle) = mock().run_with_handle();
 
-    let registry_guard = set_default(tracing_subscriber::registry().with(layer));
+    let registry_guard = set_default(tracing_subscriber::registry().with(layer))?;
     let recorded = tracing::info_span!("recorded_layer_span", answer = Empty);
     let _recorded_span = recorded.record("answer", 7_i64);
     let consequence = tracing::info_span!("consequence_layer_span");

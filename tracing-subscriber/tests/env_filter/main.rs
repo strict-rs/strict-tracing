@@ -13,6 +13,9 @@ use tracing_subscriber::filter;
 /// Native failures from these behavioral checks.
 #[derive(Debug, thiserror::Error)]
 enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
   /// A boolean expectation failed.
   #[error(transparent)]
   Condition(#[from] strict_test_support::ConditionFailure),
@@ -108,7 +111,7 @@ mod tests {
       tracing::debug!(target: "foo", "this should also be disabled");
       tracing::warn!(target: "foo", "this should be enabled");
       tracing::error!("this should be enabled too");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -136,7 +139,7 @@ mod tests {
     with_default(subscriber, || {
       tracing::trace_span!("foo", bar = 1);
       tracing::trace_span!("foo", baz = 1);
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -164,7 +167,7 @@ mod tests {
       tracing::warn!(target: "stuff", "this should be enabled");
       tracing::error!("this should be enabled too");
       tracing::error!(target: "stuff", "this should be enabled also");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -198,7 +201,7 @@ mod tests {
         let _span = tracing::info_span!("uncool_span").entered();
         tracing::debug!("this should be disabled");
       };
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -228,7 +231,7 @@ mod tests {
       tracing::warn!(target: "stuff", "this should be enabled");
       tracing::error!("this should be enabled too");
       tracing::error!(target: "stuff", "this should be enabled also");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -254,7 +257,7 @@ mod tests {
     with_default(subscriber, || {
       tracing::info!(target: "hello", "hello info");
       tracing::trace!(target: "hello", "hello trace");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -299,7 +302,7 @@ mod tests {
       tracing::warn!("warning: not that cool");
       tracing::trace!("im not cool enough");
       tracing::error!("uncool error");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -330,7 +333,7 @@ mod tests {
       tracing::info!("this should be disabled");
       tracing::warn!("this should be disabled");
       tracing::error!("this should be disabled");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -354,7 +357,7 @@ mod tests {
       tracing::info!("this shouldn't be disabled");
       tracing::warn!("this shouldn't be disabled");
       tracing::error!("this shouldn't be disabled");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -375,7 +378,7 @@ mod tests {
       tracing::info!("this should be disabled");
       tracing::warn!("this should be disabled");
       tracing::error!("this shouldn't be disabled");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -396,7 +399,7 @@ mod tests {
       tracing::info!("this should be disabled");
       tracing::warn!("this should be disabled");
       tracing::error!("this shouldn't be disabled");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -416,7 +419,7 @@ mod tests {
       tracing::info!("should be enabled");
       tracing::debug!("should be disabled");
       tracing::debug!(target: "hello", "should be enabled");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -436,7 +439,7 @@ mod tests {
       tracing::info!("should be enabled");
       tracing::warn!("should be enabled");
       tracing::info!(target: "hello", "should be disabled");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -466,7 +469,7 @@ mod tests {
 
       // .only() doesn't work when we don't enter/exit spans
       tracing::info!("marker");
-    });
+    })?;
 
     ensure_ok(mock_handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -494,7 +497,7 @@ mod tests {
       tracing::warn_span!("enabled hello=4 warn", hello = &4_u64);
 
       tracing::info!("marker");
-    });
+    })?;
 
     let observed = spans
       .lock()
@@ -530,7 +533,7 @@ mod tests {
         .run_with_handle();
 
       let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-      let _subscriber = set_default(subscriber);
+      let _subscriber = set_default(subscriber)?;
 
       tracing::trace!("this should be disabled");
       tracing::info!("this shouldn't be");
@@ -565,7 +568,7 @@ mod tests {
         .run_with_handle();
 
       let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-      let _subscriber = set_default(subscriber);
+      let _subscriber = set_default(subscriber)?;
 
       tracing::trace_span!("foo", bar = 1);
       tracing::trace_span!("foo", baz = 1);
@@ -587,7 +590,7 @@ mod tests {
         .run_with_handle();
 
       let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-      let _subscriber = set_default(subscriber);
+      let _subscriber = set_default(subscriber)?;
 
       tracing::trace!("this should be disabled");
       tracing::info!("this shouldn't be");
@@ -615,7 +618,7 @@ mod tests {
         .run_with_handle();
 
       let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-      let _subscriber = set_default(subscriber);
+      let _subscriber = set_default(subscriber)?;
 
       {
         let _span = tracing::info_span!(target: "stuff", "cool_span").entered();
@@ -648,7 +651,7 @@ mod tests {
         .run_with_handle();
 
       let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-      let _subscriber = set_default(subscriber);
+      let _subscriber = set_default(subscriber)?;
 
       tracing::trace!("this should be disabled");
       tracing::info!("this shouldn't be");
@@ -680,7 +683,7 @@ mod tests {
         .run_with_handle();
 
       let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-      let _subscriber = set_default(subscriber);
+      let _subscriber = set_default(subscriber)?;
 
       tracing::info!(target: "hello", "hello info");
       tracing::trace!(target: "hello", "hello trace");
@@ -731,7 +734,7 @@ mod tests {
         .run_with_handle();
 
       let subscriber = tracing_subscriber::registry().with(layer.with_filter(filter));
-      let _subscriber = set_default(subscriber);
+      let _subscriber = set_default(subscriber)?;
 
       tracing::trace!("this should be disabled");
       tracing::info!("this shouldn't be");
@@ -787,7 +790,7 @@ mod tests {
       };
 
       let subscriber = tracing_subscriber::registry().with(layer1).with(layer2);
-      let _subscriber = set_default(subscriber);
+      let _subscriber = set_default(subscriber)?;
 
       tracing::info_span!("span1").in_scope(|| {
         tracing::debug!("hello from span 1");

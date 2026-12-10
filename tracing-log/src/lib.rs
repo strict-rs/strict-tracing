@@ -14,7 +14,7 @@
 //! - [`LogTracer`], a [`log::Log`] implementation that consumes [`log::Record`]s and outputs them
 //!   as [`tracing::Event`].
 //!
-//! *Compiler support: [requires `rustc` 1.96+][msrv]*
+//! *Compiler support: [requires `rustc` 1.100+][msrv]*
 //!
 //! [msrv]: #supported-rust-versions
 //!
@@ -75,7 +75,7 @@
 //! ## Supported Rust Versions
 //!
 //! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.96. The current Tracing version is not guaranteed to build on
+//! version is 1.100. The current Tracing version is not guaranteed to build on
 //! Rust versions earlier than the minimum supported version.
 //!
 //! Tracing follows the same compiler support policies as the rest of the Tokio
@@ -110,6 +110,7 @@ use tracing_core::Metadata;
 use tracing_core::callsite;
 use tracing_core::callsite::Callsite;
 use tracing_core::dispatcher;
+use tracing_core::dispatcher::Operation;
 use tracing_core::field;
 use tracing_core::field::Field;
 use tracing_core::field::Visit;
@@ -126,22 +127,17 @@ pub mod log_tracer;
 
 pub use log;
 
-#[cfg(feature = "log-tracer")]
-#[cfg_attr(docsrs, doc(cfg(feature = "log-tracer")))]
-#[doc(inline)]
-pub use self::log_tracer::LogTracer;
-
-#[cfg(all(feature = "interest-cache", feature = "log-tracer", feature = "std"))]
-/// Per-thread interest cache for log metadata filtering.
-#[doc(hidden)]
-pub mod interest_cache;
-
 #[cfg(all(feature = "interest-cache", feature = "log-tracer", feature = "std"))]
 #[cfg_attr(
   docsrs,
   doc(cfg(all(feature = "interest-cache", feature = "log-tracer", feature = "std")))
 )]
-pub use crate::interest_cache::InterestCacheConfig;
+#[doc(inline)]
+pub use self::log_tracer::InterestCacheConfig;
+#[cfg(feature = "log-tracer")]
+#[cfg_attr(docsrs, doc(cfg(feature = "log-tracer")))]
+#[doc(inline)]
+pub use self::log_tracer::LogTracer;
 
 /// Format a log record as a trace event in the current span.
 ///
@@ -158,7 +154,7 @@ pub fn format_trace(record: &log::Record<'_>) -> io::Result<()> {
 pub(crate) fn dispatch_record(record: &log::Record<'_>) -> io::Result<()> {
   dispatcher::get_default(|dispatch| {
     let filter_meta = record.as_trace();
-    if !dispatch.enabled(&filter_meta).unwrap_or(false) {
+    if !dispatcher::ok_or_report(Operation::Enabled, dispatch.enabled(&filter_meta)).unwrap_or(false) {
       return Ok(());
     }
 
@@ -183,7 +179,7 @@ pub(crate) fn dispatch_record(record: &log::Record<'_>) -> io::Result<()> {
     });
     let message: &dyn field::Value = record.args();
 
-    let _delivery_result = dispatch.event(&Event::new(
+    let delivery = dispatch.event(&Event::new(
       meta,
       &meta.fields().value_set(&[
         (&keys.message, Some(message)),
@@ -193,6 +189,7 @@ pub(crate) fn dispatch_record(record: &log::Record<'_>) -> io::Result<()> {
         (&keys.line, line),
       ]),
     ));
+    let _delivered = dispatcher::ok_or_report(Operation::Event, delivery);
 
     Ok(())
   })

@@ -240,6 +240,10 @@ pub mod make {
     G: GetSpan<T>,
   {
     /// Creates a new make-service instrumented with spans from `get_span`.
+    #[allow(
+      clippy::single_call_fn,
+      reason = "public constructor is shared by direct make-service users, `Clone` and the tower Layer adapter"
+    )]
     pub fn new(inner: M, get_span: G) -> Self {
       Self {
         get_span,
@@ -264,6 +268,10 @@ pub mod make {
 
 impl<S> Service<S> {
   /// Creates a service wrapper that enters `span` around service operations.
+  #[allow(
+    clippy::single_call_fn,
+    reason = "public constructor is shared by direct service users, `InstrumentableService` and the make-service future"
+  )]
   pub const fn new(inner: S, span: tracing::Span) -> Self {
     Self {
       inner,

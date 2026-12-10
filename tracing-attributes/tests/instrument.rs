@@ -8,6 +8,9 @@ use tracing_core::subscriber::SubscriberError;
 /// Native failures from these behavioral checks.
 #[derive(Debug, thiserror::Error)]
 enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
   /// A boolean expectation failed.
   #[error(transparent)]
   Condition(#[from] strict_test_support::ConditionFailure),
@@ -72,7 +75,7 @@ fn override_everything() -> Result<(), TestError> {
   with_default(subscriber, || {
     my_fn();
     my_other_fn();
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -119,7 +122,7 @@ fn fields() -> Result<(), TestError> {
   with_default(subscriber, || {
     my_fn(2, false, "Cool".to_owned());
     my_fn(3, true, "Still Cool".to_owned());
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -161,7 +164,7 @@ fn skip() -> Result<(), TestError> {
     my_fn(2, UnDebug, UnDebug);
     my_fn(3, UnDebug, UnDebug);
     my_fn2(2, UnDebug, UnDebug);
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -197,7 +200,7 @@ fn generics() -> Result<(), TestError> {
 
   with_default(subscriber, || {
     my_fn(Foo, false);
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -232,7 +235,7 @@ fn methods() -> Result<(), TestError> {
   with_default(subscriber, || {
     let foo = Foo;
     foo.my_fn(42);
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -259,7 +262,7 @@ fn impl_trait_return_type() -> Result<(), TestError> {
     for _ in returns_impl_trait(10) {
       // nop
     }
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -283,7 +286,7 @@ fn name_ident() -> Result<(), TestError> {
 
   with_default(subscriber, || {
     name();
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -308,7 +311,7 @@ fn target_ident() -> Result<(), TestError> {
 
   with_default(subscriber, || {
     target();
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -334,7 +337,7 @@ fn target_name_ident() -> Result<(), TestError> {
 
   with_default(subscriber, || {
     name_target();
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())

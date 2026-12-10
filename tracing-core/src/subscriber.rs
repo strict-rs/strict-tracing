@@ -3,12 +3,14 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::string::ToString as _;
 use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::any::Any;
 use core::any::TypeId;
+use core::any::type_name;
+use core::error::Error;
 use core::fmt;
 use core::num::NonZeroU64;
-#[cfg(feature = "std")]
-use std::error::Error;
 
 use crate::Dispatch;
 use crate::Event;
@@ -21,21 +23,53 @@ use crate::span;
 /// This error is owned by `tracing-core` so shared tracing behavior can report
 /// subscriber failures without depending on higher-level crates.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SubscriberError {
-  /// Human-readable subscriber failure details.
-  message: String,
+pub enum SubscriberError {
+  /// A failure described only by its message.
+  Message(String),
+  /// A value the subscriber depends on was left half-changed by an update that did not finish.
+  IncompleteUpdate(IncompleteUpdate),
+  /// A per-layer filter cannot decide for the layer it filters.
+  PerLayerFilter(PerLayerFilterError),
+  /// More than one part of the subscriber failed during the same call.
+  Several(Vec<Self>),
 }
 
 /// Result returned by fallible [`Subscriber`] callbacks.
 pub type SubscriberResult<T = ()> = Result<T, SubscriberError>;
 
+/// An update to a value that started and did not finish.
+///
+/// The value was marked before the update began, and the update never reached the step that
+/// clears the mark. Its contents may be half-changed, so every read of it returns this error
+/// until the value is replaced or repaired.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IncompleteUpdate {
+  /// Type name of the value whose update did not finish.
+  value_type: &'static str,
+}
+
+/// A per-layer filter that cannot decide for the layer it filters.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PerLayerFilterError {
+  /// The subscriber never gave the filtered layer a filter id, so its filter decisions cannot
+  /// be recorded.
+  NotRegistered {
+    /// Type name of the filtered layer.
+    layer: &'static str,
+  },
+  /// A reloadable value registered a per-layer filter when it was attached, which would put
+  /// the filter id inside the value that reloading replaces.
+  InsideReloadable {
+    /// Type name of the reloadable value.
+    reloadable: &'static str,
+  },
+}
+
 impl SubscriberError {
   /// Constructs a subscriber error from formatted arguments.
   #[must_use]
   pub fn new(message: fmt::Arguments<'_>) -> Self {
-    Self {
-      message: message.to_string(),
-    }
+    Self::Message(message.to_string())
   }
 
   /// Constructs a subscriber error from formatted arguments.
@@ -44,22 +78,81 @@ impl SubscriberError {
     Self::new(message)
   }
 
-  /// Constructs a subscriber error for a poisoned synchronization primitive.
+  /// Returns the text of a [`SubscriberError::Message`].
+  ///
+  /// The other variants carry typed details and have no stored message. Their text is
+  /// available through [`fmt::Display`].
   #[must_use]
-  pub fn lock_poisoned() -> Self {
-    Self::new(format_args!("subscriber synchronization lock is poisoned"))
+  pub const fn message(&self) -> Option<&str> {
+    match *self {
+      Self::Message(ref message) => Some(message.as_str()),
+      Self::IncompleteUpdate(_) | Self::PerLayerFilter(_) | Self::Several(_) => None,
+    }
   }
 
-  /// Returns the subscriber error message.
+  /// Combines this error with a later error from the same call, keeping both.
+  ///
+  /// The result is a [`SubscriberError::Several`] that lists every single error once, in
+  /// order. Errors that are already combined are flattened.
   #[must_use]
-  pub const fn as_str(&self) -> &str {
-    self.message.as_str()
+  pub fn and(self, later: Self) -> Self {
+    let mut errors = self.into_errors();
+    errors.extend(later.into_errors());
+    Self::Several(errors)
+  }
+
+  /// Returns the outcome of two deliveries of the same notification.
+  ///
+  /// Both deliveries have already run. The outcome is `Ok` when both succeeded, the single
+  /// error when one failed, and both errors combined when both failed.
+  ///
+  /// # Errors
+  ///
+  /// Returns every error the two deliveries produced.
+  #[allow(
+    clippy::single_call_fn,
+    reason = "`tracing-subscriber` joins a layer's outcome and its inner subscriber's outcome with this"
+  )]
+  pub fn both(first: SubscriberResult, second: SubscriberResult) -> SubscriberResult {
+    match (first, second) {
+      (Ok(()), Ok(())) => Ok(()),
+      (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
+      (Err(first_error), Err(second_error)) => Err(first_error.and(second_error)),
+    }
+  }
+
+  /// Returns the outcome of any number of deliveries of the same notification.
+  ///
+  /// Every delivery runs before the outcome is decided, so one failure never hides a
+  /// notification from a later receiver.
+  ///
+  /// # Errors
+  ///
+  /// Returns every error the deliveries produced.
+  pub fn all(deliveries: impl IntoIterator<Item = SubscriberResult>) -> SubscriberResult {
+    deliveries.into_iter().fold(Ok(()), Self::both)
+  }
+
+  /// Returns the single errors this error stands for.
+  fn into_errors(self) -> Vec<Self> {
+    match self {
+      Self::Several(errors) => errors,
+      error @ (Self::Message(_) | Self::IncompleteUpdate(_) | Self::PerLayerFilter(_)) => vec![error],
+    }
   }
 }
 
 impl fmt::Display for SubscriberError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.write_str(self.message.as_str())
+    match *self {
+      Self::Message(ref message) => f.write_str(message.as_str()),
+      Self::IncompleteUpdate(ref incomplete) => fmt::Display::fmt(incomplete, f),
+      Self::PerLayerFilter(ref error) => fmt::Display::fmt(error, f),
+      Self::Several(ref errors) => {
+        write!(f, "{} subscriber failures", errors.len())?;
+        errors.iter().try_for_each(|error| write!(f, "; {error}"))
+      }
+    }
   }
 }
 
@@ -69,8 +162,87 @@ impl From<fmt::Arguments<'_>> for SubscriberError {
   }
 }
 
-#[cfg(feature = "std")]
+impl From<IncompleteUpdate> for SubscriberError {
+  fn from(incomplete: IncompleteUpdate) -> Self {
+    Self::IncompleteUpdate(incomplete)
+  }
+}
+
+impl From<PerLayerFilterError> for SubscriberError {
+  fn from(error: PerLayerFilterError) -> Self {
+    Self::PerLayerFilter(error)
+  }
+}
+
 impl Error for SubscriberError {}
+
+impl IncompleteUpdate {
+  /// Returns the error for an unfinished update to a value of type `T`.
+  #[must_use]
+  pub fn of<T: ?Sized>() -> Self {
+    Self {
+      value_type: type_name::<T>(),
+    }
+  }
+
+  /// Returns the type name of the value whose update did not finish.
+  #[must_use]
+  pub const fn value_type(self) -> &'static str {
+    self.value_type
+  }
+}
+
+impl fmt::Display for IncompleteUpdate {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(
+      f,
+      "an update to `{}` did not finish, so the value cannot be used until it is replaced or repaired",
+      self.value_type
+    )
+  }
+}
+
+impl Error for IncompleteUpdate {}
+
+impl PerLayerFilterError {
+  /// Returns the error for a filtered layer of type `L` that has no filter id.
+  #[must_use]
+  pub fn not_registered<L: ?Sized>() -> Self {
+    Self::NotRegistered {
+      layer: type_name::<L>()
+    }
+  }
+
+  /// Returns the error for a reloadable value of type `T` that registered a per-layer filter.
+  #[must_use]
+  pub fn inside_reloadable<T: ?Sized>() -> Self {
+    Self::InsideReloadable {
+      reloadable: type_name::<T>(),
+    }
+  }
+}
+
+impl fmt::Display for PerLayerFilterError {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match *self {
+      Self::NotRegistered {
+        layer,
+      } => write!(
+        f,
+        "the filtered layer `{layer}` has no filter id, so it receives nothing; its subscriber does not support per-layer filters, has no \
+         filter id left, or never attached it"
+      ),
+      Self::InsideReloadable {
+        reloadable,
+      } => write!(
+        f,
+        "the reloadable value `{reloadable}` holds a filtered layer; build the filtered layer from parts of the reloadable value instead"
+      ),
+    }
+  }
+}
+
+impl Error for PerLayerFilterError {}
 
 /// Provides `Any` access for type-erased `Subscriber` downcasting.
 #[doc(hidden)]

@@ -26,10 +26,16 @@
 //! [ignore]: Builder::ignore_crate()
 pub use log::SetLoggerError;
 use tracing_core::dispatcher;
+use tracing_core::dispatcher::Operation;
 
 use crate::AsTrace as _;
 #[cfg(all(feature = "interest-cache", feature = "std"))]
-use crate::interest_cache;
+/// Per-thread interest cache for log metadata filtering.
+mod interest_cache;
+
+#[cfg(all(feature = "interest-cache", feature = "std"))]
+#[cfg_attr(docsrs, doc(cfg(all(feature = "interest-cache", feature = "std"))))]
+pub use self::interest_cache::InterestCacheConfig;
 
 /// A simple "logger" that converts all log records into `tracing` `Event`s.
 #[derive(Debug)]
@@ -47,7 +53,7 @@ pub struct Builder {
   filter:                log::LevelFilter,
   #[cfg(all(feature = "interest-cache", feature = "std"))]
   /// Interest-cache configuration applied during initialization.
-  interest_cache_config: Option<crate::InterestCacheConfig>,
+  interest_cache_config: Option<InterestCacheConfig>,
 }
 
 // ===== impl LogTracer =====
@@ -200,7 +206,9 @@ impl log::Log for LogTracer {
 
     let check_dispatch = || {
       // Finally, check if the current `tracing` dispatcher cares about this.
-      dispatcher::get_default(|dispatch| dispatch.enabled(&metadata.as_trace()).unwrap_or(false))
+      dispatcher::get_default(|dispatch| {
+        dispatcher::ok_or_report(Operation::Enabled, dispatch.enabled(&metadata.as_trace())).unwrap_or(false)
+      })
     };
 
     #[cfg(all(feature = "interest-cache", feature = "std"))]
@@ -302,7 +310,7 @@ impl Builder {
   #[cfg(all(feature = "interest-cache", feature = "std"))]
   #[cfg_attr(docsrs, doc(cfg(all(feature = "interest-cache", feature = "std"))))]
   #[must_use]
-  pub const fn with_interest_cache(mut self, config: crate::InterestCacheConfig) -> Self {
+  pub const fn with_interest_cache(mut self, config: InterestCacheConfig) -> Self {
     self.interest_cache_config = Some(config);
     self
   }
@@ -350,10 +358,13 @@ mod tests {
 
   use log::Log as _;
   use parking_lot::Mutex;
-
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -453,7 +464,7 @@ mod tests {
       captured,
       max_level: LevelFilter::INFO,
     };
-    let dispatch = dispatcher::Dispatch::new(subscriber);
+    let dispatch = dispatcher::Dispatch::new(subscriber)?;
     let logger = LogTracer {
       ignore_crates: vec![String::from("ignored")].into_boxed_slice(),
     };
@@ -481,7 +492,7 @@ mod tests {
       captured:  Arc::clone(&captured),
       max_level: LevelFilter::INFO,
     };
-    let dispatch = dispatcher::Dispatch::new(subscriber);
+    let dispatch = dispatcher::Dispatch::new(subscriber)?;
     let logger = LogTracer {
       ignore_crates: vec![String::from("ignored")].into_boxed_slice(),
     };

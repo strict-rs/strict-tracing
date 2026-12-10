@@ -14,6 +14,7 @@ use tracing::Metadata;
 use tracing::dispatcher::Dispatch;
 use tracing::dispatcher::with_default;
 use tracing::span;
+use tracing_core::subscriber::SubscriberError;
 use tracing_core::subscriber::SubscriberResult;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -50,6 +51,16 @@ impl fmt::Display for BenchSetupError {
 }
 
 impl Error for BenchSetupError {}
+
+impl From<SubscriberError> for BenchSetupError {
+  fn from(source: SubscriberError) -> Self {
+    Self {
+      operation: "register as a dispatcher",
+      input:     "benchmark subscriber",
+      source:    source.to_string(),
+    }
+  }
+}
 
 /// Parses an `EnvFilter` directive used to define a benchmark.
 ///
@@ -207,35 +218,35 @@ fn bench_static(criterion: &mut Criterion) -> Result<(), BenchSetupError> {
   reason = "Criterion benchmark registration keeps single-threaded static log-filter cases grouped"
 )]
 fn bench_static_single_threaded(group: &mut Group<'_>) -> Result<(), BenchSetupError> {
-  let baseline = Dispatch::new(EnabledSubscriber);
+  let baseline = Dispatch::new(EnabledSubscriber)?;
   register_benchmark(group.bench_function("baseline_single_threaded", |bencher| {
     with_default(&baseline, || {
       bencher.iter(static_filter_records);
     });
   }));
 
-  let single_threaded = Dispatch::new(EnabledSubscriber.with(parse_filter("static_filter=info")?));
+  let single_threaded = Dispatch::new(EnabledSubscriber.with(parse_filter("static_filter=info")?))?;
   register_benchmark(group.bench_function("single_threaded", |bencher| {
     with_default(&single_threaded, || {
       bencher.iter(static_filter_records);
     });
   }));
 
-  let enabled_one = Dispatch::new(EnabledSubscriber.with(parse_filter("static_filter=info")?));
+  let enabled_one = Dispatch::new(EnabledSubscriber.with(parse_filter("static_filter=info")?))?;
   register_benchmark(group.bench_function("enabled_one", |bencher| {
     with_default(&enabled_one, || {
       bencher.iter(|| log::info!(target: "static_filter", "hi"));
     });
   }));
 
-  let enabled_many = Dispatch::new(EnabledSubscriber.with(parse_filter("foo=debug,bar=trace,baz=error,quux=warn,static_filter=info")?));
+  let enabled_many = Dispatch::new(EnabledSubscriber.with(parse_filter("foo=debug,bar=trace,baz=error,quux=warn,static_filter=info")?))?;
   register_benchmark(group.bench_function("enabled_many", |bencher| {
     with_default(&enabled_many, || {
       bencher.iter(|| log::info!(target: "static_filter", "hi"));
     });
   }));
 
-  let disabled_level_one = Dispatch::new(EnabledSubscriber.with(parse_filter("static_filter=info")?));
+  let disabled_level_one = Dispatch::new(EnabledSubscriber.with(parse_filter("static_filter=info")?))?;
   register_benchmark(group.bench_function("disabled_level_one", |bencher| {
     with_default(&disabled_level_one, || {
       bencher.iter(|| log::debug!(target: "static_filter", "hi"));
@@ -243,21 +254,21 @@ fn bench_static_single_threaded(group: &mut Group<'_>) -> Result<(), BenchSetupE
   }));
 
   let disabled_level_many =
-    Dispatch::new(EnabledSubscriber.with(parse_filter("foo=debug,bar=info,baz=error,quux=warn,static_filter=info")?));
+    Dispatch::new(EnabledSubscriber.with(parse_filter("foo=debug,bar=info,baz=error,quux=warn,static_filter=info")?))?;
   register_benchmark(group.bench_function("disabled_level_many", |bencher| {
     with_default(&disabled_level_many, || {
       bencher.iter(|| log::trace!(target: "static_filter", "hi"));
     });
   }));
 
-  let disabled_one = Dispatch::new(EnabledSubscriber.with(parse_filter("foo=info")?));
+  let disabled_one = Dispatch::new(EnabledSubscriber.with(parse_filter("foo=info")?))?;
   register_benchmark(group.bench_function("disabled_one", |bencher| {
     with_default(&disabled_one, || {
       bencher.iter(|| log::info!(target: "static_filter", "hi"));
     });
   }));
 
-  let disabled_many = Dispatch::new(EnabledSubscriber.with(parse_filter("foo=debug,bar=trace,baz=error,quux=warn,whibble=info")?));
+  let disabled_many = Dispatch::new(EnabledSubscriber.with(parse_filter("foo=debug,bar=trace,baz=error,quux=warn,whibble=info")?))?;
   register_benchmark(group.bench_function("disabled_many", |bencher| {
     with_default(&disabled_many, || {
       bencher.iter(|| log::info!(target: "static_filter", "hi"));
@@ -278,12 +289,12 @@ fn bench_static_single_threaded(group: &mut Group<'_>) -> Result<(), BenchSetupE
   reason = "Criterion benchmark registration keeps multithreaded static log-filter cases grouped"
 )]
 fn bench_static_multithreaded(group: &mut Group<'_>) -> Result<(), BenchSetupError> {
+  let baseline_multithreaded = Dispatch::new(EnabledSubscriber)?;
   register_benchmark(group.bench_function("baseline_multithreaded", |bencher| {
-    let dispatch = Dispatch::new(EnabledSubscriber);
-    bencher.iter_custom(|iters| static_multithreaded_total(&dispatch, iters));
+    bencher.iter_custom(|iters| static_multithreaded_total(&baseline_multithreaded, iters));
   }));
 
-  let dispatch = Dispatch::new(EnabledSubscriber.with(parse_filter("static_filter=info")?));
+  let dispatch = Dispatch::new(EnabledSubscriber.with(parse_filter("static_filter=info")?))?;
   register_benchmark(group.bench_function("multithreaded", |bencher| {
     bencher.iter_custom(|iters| static_multithreaded_total(&dispatch, iters));
   }));
@@ -305,25 +316,25 @@ fn bench_dynamic(criterion: &mut Criterion) -> Result<(), BenchSetupError> {
   initialize_log_tracer();
   {
     let mut group = criterion.benchmark_group("log/dynamic");
-    let baseline = Dispatch::new(EnabledSubscriber);
+    let baseline = Dispatch::new(EnabledSubscriber)?;
     register_benchmark(group.bench_function("baseline_single_threaded", |bencher| {
       with_default(&baseline, || {
         bencher.iter(dynamic_single_threaded_records);
       });
     }));
 
-    let single_threaded = Dispatch::new(EnabledSubscriber.with(parse_filter("[foo]=trace")?));
+    let single_threaded = Dispatch::new(EnabledSubscriber.with(parse_filter("[foo]=trace")?))?;
     register_benchmark(group.bench_function("single_threaded", |bencher| {
       with_default(&single_threaded, || {
         bencher.iter(dynamic_single_threaded_records);
       });
     }));
+    let baseline_multithreaded = Dispatch::new(EnabledSubscriber)?;
     register_benchmark(group.bench_function("baseline_multithreaded", |bencher| {
-      let dispatch = Dispatch::new(EnabledSubscriber);
-      bencher.iter_custom(|iters| dynamic_multithreaded_total(&dispatch, iters));
+      bencher.iter_custom(|iters| dynamic_multithreaded_total(&baseline_multithreaded, iters));
     }));
 
-    let dispatch = Dispatch::new(EnabledSubscriber.with(parse_filter("[foo]=trace")?));
+    let dispatch = Dispatch::new(EnabledSubscriber.with(parse_filter("[foo]=trace")?))?;
     register_benchmark(group.bench_function("multithreaded", |bencher| {
       bencher.iter_custom(|iters| dynamic_multithreaded_total(&dispatch, iters));
     }));
@@ -347,14 +358,15 @@ fn bench_mixed(criterion: &mut Criterion) -> Result<(), BenchSetupError> {
   initialize_log_tracer();
   {
     let mut group = criterion.benchmark_group("log/mixed");
-    let disabled = Dispatch::new(EnabledSubscriber.with(parse_filter("[foo]=trace,bar[quux]=debug,[{baz}]=debug,asdf=warn,wibble=info")?));
+    let disabled = Dispatch::new(EnabledSubscriber.with(parse_filter("[foo]=trace,bar[quux]=debug,[{baz}]=debug,asdf=warn,wibble=info")?))?;
     register_benchmark(group.bench_function("disabled", |bencher| {
       with_default(&disabled, || {
         bencher.iter(|| log::info!(target: "static_filter", "hi"));
       });
     }));
 
-    let disabled_by_level = Dispatch::new(EnabledSubscriber.with(parse_filter("[foo]=info,bar[quux]=debug,asdf=warn,static_filter=info")?));
+    let disabled_by_level =
+      Dispatch::new(EnabledSubscriber.with(parse_filter("[foo]=info,bar[quux]=debug,asdf=warn,static_filter=info")?))?;
     register_benchmark(group.bench_function("disabled_by_level", |bencher| {
       with_default(&disabled_by_level, || {
         bencher.iter(|| log::trace!(target: "static_filter", "hi"));

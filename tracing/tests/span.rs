@@ -17,6 +17,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -89,7 +92,7 @@ mod tests {
       ensure(foo1 == foo2, "two handles to the same span are equal")
         .map(drop)
         .map_err(TestError::from)
-    })
+    })?
   }
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -104,7 +107,7 @@ mod tests {
       ensure(foo1 != foo2, "different spans are not equal")
         .map(drop)
         .map_err(TestError::from)
-    })
+    })?
   }
 
   // Two same-callsite TRACE spans differ only by their runtime ids. Under a
@@ -135,7 +138,7 @@ mod tests {
       ensure(foo1 != foo2, "different span instances with identical metadata are not equal")
         .map(drop)
         .map_err(TestError::from)
-    })
+    })?
   }
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -225,7 +228,7 @@ mod tests {
       tracing::error_span!("requested_or_current").or_current().in_scope(|| {
         tracing::error!("enabled span keeps its own identity");
       });
-    });
+    })?;
 
     ensure_ok(handle.finished(), "or_current expectations should finish").map_err(TestError::from)
   }
@@ -271,7 +274,7 @@ mod tests {
       )
       .map(drop)
       .map_err(TestError::from)
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "current span expectations should finish").map_err(TestError::from)
   }
@@ -319,7 +322,7 @@ mod tests {
       root.in_scope(|| {});
 
       Ok(())
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "manual constructor expectations should finish").map_err(TestError::from)
   }
@@ -371,7 +374,7 @@ mod tests {
       ensure(null_debug.contains("none"), "null span debug reports the null state")
         .map(drop)
         .map_err(TestError::from)
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "span debug expectations should finish").map_err(TestError::from)
   }
@@ -415,7 +418,7 @@ mod tests {
       ensure(null_owned_id.is_none(), "null span has no owned id")
         .map(drop)
         .map_err(TestError::from)
-    })?;
+    })??;
 
     ensure_ok(handle.finished(), "option id expectations should finish").map_err(TestError::from)
   }
@@ -446,12 +449,12 @@ mod tests {
       )
       .map(drop)
       .map_err(TestError::from)
-    })
+    })?
   }
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn spans_always_go_to_the_subscriber_that_tagged_them() {
+  fn spans_always_go_to_the_subscriber_that_tagged_them() -> Result<(), TestError> {
     let subscriber1 = subscriber::mock()
       .enter(expect::span().named("foo"))
       .exit(expect::span().named("foo"))
@@ -467,10 +470,11 @@ mod tests {
       let guard = foo.enter();
       drop(guard);
       foo
-    });
+    })?;
     // Even though we enter subscriber 2's context, the subscriber that
     // tagged the span should see the enter/exit.
-    with_default(subscriber2, move || foo.in_scope(|| {}));
+    with_default(subscriber2, move || foo.in_scope(|| {}))?;
+    Ok(())
   }
 
   // This gets exempt from testing in wasm because of: `thread::spawn` which is
@@ -492,7 +496,7 @@ mod tests {
       let foo = tracing::span!(Level::TRACE, "foo");
       foo.in_scope(|| {});
       foo
-    });
+    })?;
 
     // Even though we enter subscriber 2's context, the subscriber that
     // tagged the span should see the enter/exit.
@@ -500,7 +504,7 @@ mod tests {
       with_default(subscriber::mock().run(), || {
         let guard = foo.enter();
         drop(guard);
-      });
+      })
     })
     .join()
     .map_or_else(
@@ -509,7 +513,7 @@ mod tests {
           .map(drop)
           .map_err(TestError::from)
       },
-      |()| Ok(()),
+      |registered| registered.map_err(TestError::from),
     )
   }
 
@@ -529,7 +533,7 @@ mod tests {
       let span = tracing::span!(Level::TRACE, "foo");
       span.in_scope(|| {});
       drop(span);
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -560,7 +564,7 @@ mod tests {
       tracing::span!(Level::TRACE, "foo").in_scope(|| {
         tracing::event!(Level::DEBUG, {}, "my tracing::event!");
       });
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -595,7 +599,7 @@ mod tests {
         tracing::event!(Level::DEBUG, {}, "my tracing::event!");
       });
       tracing::span!(Level::TRACE, "bar").in_scope(|| {});
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -625,7 +629,7 @@ mod tests {
     with_default(subscriber, || {
       tracing::debug!("my tracing::event!");
       tracing::span!(Level::TRACE, "foo").in_scope(|| {});
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -644,7 +648,7 @@ mod tests {
       // Allow the "redundant" `.clone` since it is used to call into the `.clone_span` hook.
       let cloned_span = Clone::clone(&span);
       drop(cloned_span);
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -675,7 +679,7 @@ mod tests {
       drop(span);
       drop(span2);
       tracing::debug!("after final close");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -701,7 +705,7 @@ mod tests {
       let foo = tracing::span!(Level::TRACE, "foo");
       foo.in_scope(|| {});
       foo
-    });
+    })?;
     // Even though we enter subscriber 2's context, the subscriber that
     // tagged the span should see the enter/exit.
     with_default(subscriber2, move || {
@@ -709,7 +713,7 @@ mod tests {
       foo.in_scope(|| {});
       drop(foo);
       drop(foo2);
-    });
+    })?;
 
     ensure_ok(handle1.finished(), "mock expectations should finish")?;
     Ok(())
@@ -733,7 +737,7 @@ mod tests {
       foo.in_scope(|| {});
 
       drop(foo);
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -764,7 +768,7 @@ mod tests {
       let foo = tracing::span!(Level::TRACE, "foo");
       let _enter = foo.enter();
       tracing::debug!("dropping guard...");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -794,7 +798,7 @@ mod tests {
     with_default(subscriber, || {
       let _span = tracing::span!(Level::TRACE, "foo").entered();
       tracing::debug!("dropping guard...");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -826,7 +830,7 @@ mod tests {
       let _derefs_to_span = span.id();
       tracing::debug!("exiting span...");
       let _span = span.exit();
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -853,7 +857,7 @@ mod tests {
       let from = "my span";
       let span = tracing::span!(Level::TRACE, "foo", bar = display(format!("hello from {from}")));
       span.in_scope(|| {});
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -874,7 +878,7 @@ mod tests {
       .run_with_handle();
     with_default(subscriber, || {
       tracing::span!(Level::TRACE, "foo", fields.bar = true);
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -905,7 +909,7 @@ mod tests {
       span.in_scope(|| {
         message.push_str(" inside");
       });
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -954,7 +958,7 @@ mod tests {
       let bar = tracing::span!(Level::TRACE, "bar", position = debug(pos));
       foo.in_scope(|| {});
       bar.in_scope(|| {});
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -979,7 +983,7 @@ mod tests {
     with_default(subscriber, || {
       let foo = tracing::span!(Level::TRACE, "foo", x = 3.234, y = -1.223);
       foo.in_scope(|| {});
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1071,7 +1075,7 @@ mod tests {
       let span = tracing::span!(Level::TRACE, "foo", bar = 5, baz = false);
       let _baz_recorded_span = span.record("baz", true);
       span.in_scope(|| {});
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1105,7 +1109,7 @@ mod tests {
       let _bar_recorded_span = span.record("bar", 5);
       let _baz_recorded_span = span.record("baz", true);
       span.in_scope(|| {});
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1141,7 +1145,7 @@ mod tests {
       let span = tracing::span!(Level::TRACE, "foo", bar = 1, baz = 2, qux = Empty, quux = Empty);
       record_all!(span, bar = 5, qux = %"qux", quux = ?"QuuX", unknown = "unknown");
       span.in_scope(|| {});
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1174,7 +1178,7 @@ mod tests {
       let span = tracing::span!(Level::TRACE, "foo", bar = 1, baz = 2, qux = Empty, quux = Empty);
       record_all!(span, bar = 5, baz = 6, qux = %"qux", quux = ?"QuuX");
       span.in_scope(|| {});
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1207,7 +1211,7 @@ mod tests {
       let span = tracing::span!(Level::TRACE, "foo", bar = 1, baz = 2, qux = Empty, quux = Empty);
       record_all!(span, qux = %"qux", baz = 6, bar = 5, quux = ?"QuuX");
       span.in_scope(|| {});
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1232,7 +1236,7 @@ mod tests {
       let span = tracing::span!(Level::TRACE, "foo", bar = 1, baz = 2, qux = Empty, quux = Empty);
       record_all!(span, unknown = "unknown");
       span.in_scope(|| {});
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1250,7 +1254,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::span!(target: "app_span", Level::DEBUG, "foo");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1268,7 +1272,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::span!(parent: None, Level::TRACE, "foo");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1292,7 +1296,7 @@ mod tests {
       tracing::span!(Level::TRACE, "foo").in_scope(|| {
         tracing::span!(parent: None, Level::TRACE, "bar");
       });
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1321,7 +1325,7 @@ mod tests {
     with_default(subscriber, || {
       let foo = tracing::span!(Level::TRACE, "foo");
       tracing::span!(parent: foo.id(), Level::TRACE, "bar");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1359,7 +1363,7 @@ mod tests {
       tracing::info_span!(parent: foo.id(), "c");
       tracing::warn_span!(parent: foo.id(), "d");
       tracing::error_span!(parent: foo.id(), "e");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1383,7 +1387,7 @@ mod tests {
     with_default(subscriber, || {
       let foo = tracing::span!(Level::TRACE, "foo");
       let _span = tracing::span!(Level::TRACE, "bar").in_scope(|| tracing::span!(parent: foo.id(), Level::TRACE, "baz"));
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1401,7 +1405,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::span!(Level::TRACE, "foo");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1425,7 +1429,7 @@ mod tests {
       tracing::span!(Level::TRACE, "foo").in_scope(|| {
         tracing::span!(Level::TRACE, "bar");
       });
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1446,7 +1450,7 @@ mod tests {
       .run_with_handle();
     with_default(subscriber, || {
       tracing::span!(Level::TRACE, "my_span", my_field = %"hello world");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1467,7 +1471,7 @@ mod tests {
       .run_with_handle();
     with_default(subscriber, || {
       tracing::span!(Level::TRACE, "my_span", my_field = ?"hello world");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1491,7 +1495,7 @@ mod tests {
       .run_with_handle();
     with_default(subscriber, || {
       tracing::span!(Level::TRACE, "my_span", display_field = %"hello world", debug_field = ?"hello world");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1524,7 +1528,7 @@ mod tests {
         { "constant string" } = "also works",
         foo.bar = "baz",
       );
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -1545,7 +1549,7 @@ mod tests {
 
     with_default(subscriber, || {
       error_span!("span", self = ?Foo);
-    });
+    })?;
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
   }

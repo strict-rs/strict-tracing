@@ -13,9 +13,13 @@ use tracing_mock::subscriber;
 #[cfg(test)]
 mod tests {
 
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -125,7 +129,7 @@ mod tests {
       .only()
       .run();
 
-    let _guard = set_default(subscriber);
+    let _guard = set_default(subscriber)?;
 
     ensure_eq(
       enabled!(target: "debug_module", Level::DEBUG),
@@ -165,7 +169,7 @@ mod tests {
       .only()
       .run();
 
-    let _guard = set_default(subscriber);
+    let _guard = set_default(subscriber)?;
 
     // Ensure that the `_event` and `_span` alternatives work correctly.
     ensure(

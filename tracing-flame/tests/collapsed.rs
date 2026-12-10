@@ -11,7 +11,7 @@ mod tests {
   use tracing::Level;
   use tracing::span;
   use tracing::subscriber;
-  use tracing::subscriber::SetGlobalDefaultError;
+  use tracing::subscriber::GlobalDefaultError;
   use tracing_flame::FlameError;
   use tracing_flame::FlameLayer;
   use tracing_subscriber::prelude::*;
@@ -35,7 +35,7 @@ mod tests {
     /// Installing the global subscriber failed.
     Subscriber(
       /// The underlying subscriber installation error.
-      SetGlobalDefaultError,
+      GlobalDefaultError,
     ),
   }
 
@@ -61,8 +61,8 @@ mod tests {
     }
   }
 
-  impl From<SetGlobalDefaultError> for TestFailure {
-    fn from(source: SetGlobalDefaultError) -> Self {
+  impl From<GlobalDefaultError> for TestFailure {
+    fn from(source: GlobalDefaultError) -> Self {
       Self::Subscriber(source)
     }
   }

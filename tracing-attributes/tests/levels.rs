@@ -7,10 +7,20 @@ use tracing::Level;
 use tracing::subscriber::with_default;
 use tracing_attributes::instrument;
 use tracing_core::subscriber::SubscriberError;
+/// Native failures from these behavioral checks.
+#[derive(Debug, thiserror::Error)]
+enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
+  /// The mock expectations were not met.
+  #[error(transparent)]
+  Finished(#[from] ResultFailure<SubscriberError>),
+}
 use tracing_mock::*;
 
 #[test]
-fn named_levels() -> Result<(), ResultFailure<SubscriberError>> {
+fn named_levels() -> Result<(), TestError> {
   #[instrument(level = "trace")]
   fn trace() {}
 
@@ -50,14 +60,14 @@ fn named_levels() -> Result<(), ResultFailure<SubscriberError>> {
     info();
     warn();
     error();
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
 
 #[test]
-fn numeric_levels() -> Result<(), ResultFailure<SubscriberError>> {
+fn numeric_levels() -> Result<(), TestError> {
   #[instrument(level = 1)]
   fn trace() {}
 
@@ -97,14 +107,14 @@ fn numeric_levels() -> Result<(), ResultFailure<SubscriberError>> {
     info();
     warn();
     error();
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
 
 #[test]
-fn enum_levels() -> Result<(), ResultFailure<SubscriberError>> {
+fn enum_levels() -> Result<(), TestError> {
   #[instrument(level = Level::TRACE)]
   fn trace() {}
 
@@ -144,7 +154,7 @@ fn enum_levels() -> Result<(), ResultFailure<SubscriberError>> {
     info();
     warn();
     error();
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())

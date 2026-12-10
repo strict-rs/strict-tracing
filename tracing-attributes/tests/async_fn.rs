@@ -12,6 +12,9 @@ use tracing_core::subscriber::SubscriberError;
 /// Native failures from these behavioral checks.
 #[derive(Debug, thiserror::Error)]
 enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
   /// A boolean expectation failed.
   #[error(transparent)]
   Condition(#[from] strict_test_support::ConditionFailure),
@@ -191,7 +194,7 @@ fn async_fn_only_enters_for_polls() -> Result<(), TestError> {
         .map_err(TestError::from);
     };
     Ok(())
-  })?;
+  })??;
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
@@ -229,7 +232,7 @@ fn async_fn_nested() -> Result<(), TestError> {
 
   with_default(subscriber, || {
     block_on_future(async { test_async_fns_nested().await });
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -317,7 +320,7 @@ fn async_fn_with_async_trait() -> Result<(), TestError> {
   with_default(subscriber, || {
     let mut test = TestImpl(2);
     block_on_future(async { test.foo(5).await });
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -371,7 +374,7 @@ fn async_fn_with_async_trait_and_fields_expressions() -> Result<(), TestError> {
 
   with_default(subscriber, || {
     block_on_future(async { TestImpl.call(5).await });
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -470,7 +473,7 @@ fn async_fn_with_async_trait_and_fields_expressions_with_generic_parameter() -> 
       TestImpl.call_with_self().await;
       TestImpl.call_with_mut_self().await;
     });
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -515,7 +518,7 @@ fn out_of_scope_fields() -> Result<(), TestError> {
       };
       let _metrics = my_thing.call(()).await;
     });
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -549,7 +552,7 @@ fn manual_impl_future() -> Result<(), TestError> {
     block_on_future(async {
       manual_impl_future().await;
     });
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
@@ -583,7 +586,7 @@ fn manual_box_pin() -> Result<(), TestError> {
     block_on_future(async {
       manual_box_pin().await;
     });
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())

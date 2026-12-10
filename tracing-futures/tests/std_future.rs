@@ -30,6 +30,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -49,6 +52,10 @@ mod tests {
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
     ResultSubscriberError(#[from] strict_test_support::ResultFailure<SubscriberError>),
+    /// Retains both compared registration errors.
+    #[error(transparent)]
+    #[cfg(feature = "std")]
+    Refusal(#[from] strict_test_support::ComparisonFailure<Option<SubscriberError>, Option<SubscriberError>>),
     /// Retains the searched text and expected substring.
     #[error(transparent)]
     Substring(#[from] strict_test_support::SubstringFailure<String, String>),
@@ -63,8 +70,16 @@ mod tests {
   use strict_test_support::ensure_eq;
   use strict_test_support::ensure_ok;
   use strict_test_support::ensure_some;
+  #[cfg(feature = "std")]
+  use tracing::Dispatch;
   use tracing::Level;
   use tracing::subscriber::with_default;
+  #[cfg(feature = "std")]
+  use tracing_core::test_util::FailingSubscriber;
+  #[cfg(feature = "std")]
+  use tracing_core::test_util::NoOpSubscriber;
+  #[cfg(feature = "std")]
+  use tracing_core::test_util::Primary;
   use tracing_futures::Instrument as _;
   #[cfg(feature = "std")]
   use tracing_futures::WithSubscriber as _;
@@ -197,7 +212,7 @@ mod tests {
       )
       .map(drop)
       .map_err(TestError::from)
-    })?;
+    })??;
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
   }
@@ -226,7 +241,7 @@ mod tests {
       let executor = RecordingSpawn::default().instrument(tracing::info_span!("spawned"));
       ensure_ok(spawn_task(&executor), "instrumented spawn should succeed")?;
       Ok::<(), TestError>(())
-    })?;
+    })??;
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
   }
@@ -368,7 +383,7 @@ mod tests {
     let mut wrapped = AccessorFuture {
       value: 11
     }
-    .with_subscriber(subscriber);
+    .with_subscriber(subscriber)?;
 
     ensure_contains(
       format!("{:?}", wrapped.dispatch()),
@@ -408,7 +423,7 @@ mod tests {
     let mut wrapped = AccessorFuture {
       value: 12
     }
-    .with_subscriber(subscriber);
+    .with_subscriber(subscriber)?;
 
     ensure_eq(Pin::new(&wrapped).inner_pin_ref().value, 12, "with-dispatch exposes pinned refs").map(drop)?;
     Pin::new(&mut wrapped).inner_pin_mut().value = 13;
@@ -420,6 +435,40 @@ mod tests {
   }
 
   #[test]
+  #[cfg(feature = "std")]
+  fn attaching_a_subscriber_that_refuses_registration_returns_its_error() -> Result<(), TestError> {
+    let refused = AccessorFuture {
+      value: 1
+    }
+    .with_subscriber(FailingSubscriber::refusing_registration())
+    .err();
+    ensure_eq(
+      refused,
+      Some(FailingSubscriber::registration_error()),
+      "the subscriber's registration error is returned in place of a wrapper",
+    )
+    .map(drop)
+    .map_err(TestError::from)
+  }
+
+  #[test]
+  #[cfg(feature = "std")]
+  fn attaching_a_dispatch_has_no_error_to_return() -> Result<(), TestError> {
+    let dispatch = Dispatch::new(NoOpSubscriber::<Primary>::new())?;
+    // A dispatch is already registered, so the error type of attaching it has no values.
+    let Ok(wrapped) = AccessorFuture {
+      value: 2
+    }
+    .with_subscriber(dispatch);
+    ensure(
+      wrapped.dispatch().is::<NoOpSubscriber<Primary>>(),
+      "the wrapper holds the dispatch it was given",
+    )
+    .map(drop)
+    .map_err(TestError::from)
+  }
+
+  #[test]
   #[cfg(feature = "futures-03")]
   fn with_dispatch_spawn_obj_runs_task_on_captured_dispatch() -> Result<(), TestError> {
     let (captured, handle) = subscriber::mock()
@@ -427,11 +476,11 @@ mod tests {
       .only()
       .run_with_handle();
     let ambient = subscriber::mock().only().run();
-    let executor = RecordingSpawn::default().with_subscriber(captured);
+    let executor = RecordingSpawn::default().with_subscriber(captured)?;
 
     with_default(ambient, || {
       ensure_ok(executor.spawn_obj(future_task()), "captured dispatch spawn should succeed").map_err(TestError::from)
-    })?;
+    })??;
     ensure_ok(handle.finished(), "captured dispatch expectations should finish")?;
     Ok(())
   }
@@ -444,7 +493,7 @@ mod tests {
       .only()
       .run_with_handle();
     let ambient = subscriber::mock().only().run();
-    let executor = RecordingSpawn::default().with_subscriber(captured);
+    let executor = RecordingSpawn::default().with_subscriber(captured)?;
 
     with_default(ambient, || {
       ensure_ok(
@@ -452,7 +501,7 @@ mod tests {
         "captured dispatch local spawn should succeed",
       )
       .map_err(TestError::from)
-    })?;
+    })??;
     ensure_ok(handle.finished(), "captured dispatch expectations should finish")?;
     Ok(())
   }
@@ -484,7 +533,7 @@ mod tests {
         "instrumented std future resolves synchronously",
       )
       .map_err(TestError::from)
-    })?;
+    })??;
     ensure_ok(handle.finished(), "polled future destruction expectations should finish").map_err(TestError::from)
   }
 
@@ -509,7 +558,7 @@ mod tests {
         }
         .instrument(tracing::span!(Level::TRACE, "bar")),
       );
-    });
+    })?;
     ensure_ok(handle.finished(), "unpolled future destruction expectations should finish").map_err(TestError::from)
   }
 }

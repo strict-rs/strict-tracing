@@ -8,6 +8,19 @@ mod tests {
   use std::sync::atomic::Ordering;
 
   use strict_test_support::ComparisonFailure;
+  use tracing::subscriber::SubscriberError;
+
+  /// Native failures from these behavioral checks.
+  #[derive(Debug, thiserror::Error)]
+  enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
+    /// Retains both compared call counts.
+    #[error(transparent)]
+    Count(#[from] ComparisonFailure<usize, usize>),
+  }
+
   use strict_test_support::ensure_eq;
   use tracing::Event;
   use tracing::Metadata;
@@ -46,7 +59,7 @@ mod tests {
   }
 
   #[test]
-  fn event_enabled_is_only_called_once() -> Result<(), ComparisonFailure<usize, usize>> {
+  fn event_enabled_is_only_called_once() -> Result<(), TestError> {
     let event_enabled_count = Arc::new(AtomicUsize::default());
     let count = Arc::clone(&event_enabled_count);
     let subscriber = registry().with(TrackingLayer {
@@ -57,13 +70,15 @@ mod tests {
     });
     with_default(subscriber, || {
       tracing::error!("hiya!");
-    });
+    })?;
 
-    ensure_eq(1, count.load(Ordering::SeqCst), "event_enabled is called once for an enabled event").map(drop)
+    ensure_eq(1, count.load(Ordering::SeqCst), "event_enabled is called once for an enabled event")
+      .map(drop)
+      .map_err(TestError::from)
   }
 
   #[test]
-  fn event_enabled_not_called_when_not_enabled() -> Result<(), ComparisonFailure<usize, usize>> {
+  fn event_enabled_not_called_when_not_enabled() -> Result<(), TestError> {
     let event_enabled_count = Arc::new(AtomicUsize::default());
     let count = Arc::clone(&event_enabled_count);
     let subscriber = registry().with(TrackingLayer {
@@ -74,7 +89,7 @@ mod tests {
     });
     with_default(subscriber, || {
       tracing::error!("hiya!");
-    });
+    })?;
 
     ensure_eq(
       0,
@@ -82,10 +97,11 @@ mod tests {
       "event_enabled is skipped when the layer is disabled",
     )
     .map(drop)
+    .map_err(TestError::from)
   }
 
   #[test]
-  fn event_disabled_does_disable_event() -> Result<(), ComparisonFailure<usize, usize>> {
+  fn event_disabled_does_disable_event() -> Result<(), TestError> {
     let on_event_count = Arc::new(AtomicUsize::default());
     let count = Arc::clone(&on_event_count);
     let subscriber = registry().with(TrackingLayer {
@@ -96,8 +112,10 @@ mod tests {
     });
     with_default(subscriber, || {
       tracing::error!("hiya!");
-    });
+    })?;
 
-    ensure_eq(0, count.load(Ordering::SeqCst), "disabled events are not observed by on_event").map(drop)
+    ensure_eq(0, count.load(Ordering::SeqCst), "disabled events are not observed by on_event")
+      .map(drop)
+      .map_err(TestError::from)
   }
 }

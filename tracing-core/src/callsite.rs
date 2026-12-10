@@ -106,15 +106,17 @@ use core::ptr;
 use core::sync::atomic::AtomicU8;
 use core::sync::atomic::Ordering;
 
-#[path = "sync.rs"]
 mod sync;
 
 use self::dispatchers::Dispatchers;
 use self::sync::Mutex;
 use crate::dispatcher::Dispatch;
+use crate::dispatcher::Operation;
+use crate::dispatcher::report_unreturned;
 use crate::metadata::LevelFilter;
 use crate::metadata::Metadata;
 use crate::subscriber::Interest;
+use crate::subscriber::SubscriberResult;
 
 /// Trait implemented by callsites.
 ///
@@ -244,7 +246,7 @@ pub fn register(callsite: &'static dyn Callsite) {
 /// Global registry of every callsite observed in this process.
 #[cfg(feature = "std")]
 static CALLSITES: Callsites = Callsites {
-  registry: parking_lot::const_mutex(Vec::new()),
+  registry: Mutex::new(Vec::new()),
 };
 
 /// Global registry of every callsite observed in this process.
@@ -445,14 +447,17 @@ impl Callsites {
 }
 
 /// Registers a dispatcher and rebuilds callsite interest for its subscriber.
+///
+/// Returns the error from the subscriber's `on_register_dispatch` callback. The dispatcher is
+/// then not registered, and callsite interest is left as it was.
 #[allow(
   clippy::single_call_fn,
   reason = "keep dispatcher construction from reaching into global callsite registries"
 )]
-pub(crate) fn register_dispatch(dispatch: &Dispatch) {
-  let dispatchers = DISPATCHERS.register_dispatch(dispatch);
-  let _ignored = dispatch.subscriber().on_register_dispatch(dispatch);
+pub(crate) fn register_dispatch(dispatch: &Dispatch) -> SubscriberResult {
+  let dispatchers = DISPATCHERS.register_dispatch(dispatch, || dispatch.subscriber().on_register_dispatch(dispatch))?;
   CALLSITES.rebuild_interest(&dispatchers);
+  Ok(())
 }
 
 /// Recomputes one callsite's aggregate interest across active dispatchers.
@@ -463,7 +468,12 @@ fn rebuild_callsite_interest(callsite: &'static dyn Callsite, dispatchers: &disp
   dispatchers.for_each(|dispatch| {
     let this_interest = match dispatch.register_callsite(meta) {
       Ok(interest) => interest,
-      Err(_error) => Interest::never(),
+      // A subscriber that could not answer is asked again at each span or event. Caching
+      // `never` would switch the callsite off until the next rebuild, with no error to see.
+      Err(error) => {
+        report_unreturned(Operation::RegisterCallsite, &error);
+        Interest::sometimes()
+      }
     };
     combined_interest = combined_interest
       .take()
@@ -492,6 +502,7 @@ mod dispatchers {
   use super::sync::RwLockReadGuard;
   use super::sync::RwLockWriteGuard;
   use crate::dispatcher;
+  use crate::subscriber::SubscriberResult;
 
   /// Tracks whether one or many dispatchers must be consulted.
   pub(super) struct Dispatchers {
@@ -500,7 +511,7 @@ mod dispatchers {
   }
 
   /// Dispatchers that may need callsite interest rebuilt.
-  static LOCKED_DISPATCHERS: RwLock<Vec<dispatcher::Registrar>> = parking_lot::const_rwlock(Vec::new());
+  static LOCKED_DISPATCHERS: RwLock<Vec<dispatcher::Registrar>> = RwLock::new(Vec::new());
 
   /// Borrowed dispatcher registry used during interest rebuilds.
   pub(super) enum Rebuilder<'a> {
@@ -533,12 +544,26 @@ mod dispatchers {
     }
 
     /// Registers one dispatch and returns the rebuilt registry view.
-    pub(super) fn register_dispatch(&self, dispatch: &dispatcher::Dispatch) -> Rebuilder<'_> {
+    ///
+    /// `notify` tells the subscriber about its dispatch while the registry is locked. If it
+    /// returns an error, the dispatch is taken out of the registry again and the error is
+    /// returned.
+    pub(super) fn register_dispatch(
+      &self,
+      dispatch: &dispatcher::Dispatch,
+      notify: impl FnOnce() -> SubscriberResult,
+    ) -> SubscriberResult<Rebuilder<'_>> {
       let mut dispatchers = LOCKED_DISPATCHERS.write();
       dispatchers.retain(|registered| registered.upgrade().is_some());
       dispatchers.push(dispatch.registrar());
       self.has_just_one.store(dispatchers.len() <= 1, Ordering::SeqCst);
-      Rebuilder::Write(dispatchers)
+      if let Err(error) = notify() {
+        // The registry stayed locked, so the last entry is still the one pushed above.
+        let _refused = dispatchers.pop();
+        self.has_just_one.store(dispatchers.len() <= 1, Ordering::SeqCst);
+        return Err(error);
+      }
+      Ok(Rebuilder::Write(dispatchers))
     }
   }
 
@@ -564,6 +589,7 @@ mod dispatchers {
 #[cfg(not(feature = "std"))]
 mod dispatchers {
   use crate::dispatcher;
+  use crate::subscriber::SubscriberResult;
 
   /// Empty registry for the single-dispatcher `no_std` model.
   pub(super) struct Dispatchers(());
@@ -582,9 +608,16 @@ mod dispatchers {
     }
 
     /// Registers the single `no_std` dispatcher.
-    pub(super) fn register_dispatch<'dispatch>(&self, dispatch: &'dispatch dispatcher::Dispatch) -> Rebuilder<'dispatch> {
-      // nop; on no_std, there can only ever be one dispatcher
-      Rebuilder(Some(dispatch))
+    ///
+    /// `notify` tells the subscriber about its dispatch. If it returns an error, the error is
+    /// returned and there is nothing to undo, because this registry stores no dispatcher.
+    pub(super) fn register_dispatch<'dispatch>(
+      &self,
+      dispatch: &'dispatch dispatcher::Dispatch,
+      notify: impl FnOnce() -> SubscriberResult,
+    ) -> SubscriberResult<Rebuilder<'dispatch>> {
+      notify()?;
+      Ok(Rebuilder(Some(dispatch)))
     }
   }
 

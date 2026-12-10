@@ -9,6 +9,9 @@ use tracing_core::subscriber::SubscriberError;
 /// Native failures from these behavioral checks.
 #[derive(Debug, thiserror::Error)]
 enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
   /// A boolean expectation failed.
   #[error(transparent)]
   Condition(#[from] strict_test_support::ConditionFailure),
@@ -100,8 +103,9 @@ impl RecordingLayer {
 }
 
 impl<S: Subscriber> Layer<S> for RecordingLayer {
-  fn on_layer(&mut self, _subscriber: &mut S) {
+  fn on_layer(&mut self, _subscriber: &mut S) -> SubscriberResult<()> {
     self.record("on_layer");
+    Ok(())
   }
 
   fn on_register_dispatch(&self, _subscriber: &Dispatch) -> SubscriberResult<()> {
@@ -541,11 +545,11 @@ fn present_optional_layers_forward_hooks_to_inner_layer() -> Result<(), TestErro
   with_layer_fixtures(|event, attrs, record, first_id, second_id| {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let mut layer = Some(recording_layer("some", &calls));
-    let dispatch = Dispatch::new(NoSubscriber::default());
+    let dispatch = Dispatch::new(NoSubscriber::default())?;
     let mut subscriber = NoSubscriber::default();
     let context = Context::<NoSubscriber>::none();
 
-    layer.on_layer(&mut subscriber);
+    ensure_ok(layer.on_layer(&mut subscriber), "some option layer attachment")?;
     let layer_ref: &dyn Layer<NoSubscriber> = &layer;
     ensure_ok(layer_ref.on_register_dispatch(&dispatch), "some option layer dispatch")?;
     ensure(
@@ -954,7 +958,7 @@ fn layered_layer_forwards_query_hooks_in_order() -> Result<(), TestError> {
     let context = Context::<NoSubscriber>::none();
     let mut subscriber = NoSubscriber::default();
 
-    layered.on_layer(&mut subscriber);
+    ensure_ok(layered.on_layer(&mut subscriber), "layered layer attachment")?;
     ensure_ok(
       Layer::<NoSubscriber>::on_register_dispatch(&layered, &dispatch),
       "layered layer dispatch registration",
@@ -1166,7 +1170,7 @@ mod registry_tests {
           .map(drop)
           .map_err(TestError::from)
       },
-    )
+    )?
   }
 
   #[test]

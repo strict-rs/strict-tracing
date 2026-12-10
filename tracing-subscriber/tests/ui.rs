@@ -20,3 +20,16 @@ fn registry_initialization_requires_fallible_apis() -> Result<(), trybuild::TryB
   cases.compile_fail("tests/ui/fail/subscriber_init_ext_init_removed.rs");
   cases.run()
 }
+
+/// Accepts layers and observers through the same `with` call, and rejects a filter used as an
+/// observer, a type with both roles and a type with neither.
+#[test]
+#[cfg(feature = "registry")]
+fn the_role_of_a_value_is_checked_where_it_joins_a_subscriber() -> Result<(), trybuild::TryBuildError> {
+  let mut cases = trybuild::TestCases::new();
+  cases.pass("tests/ui/pass/layer_and_observer_roles.rs");
+  cases.compile_fail("tests/ui/fail/filter_as_observer.rs");
+  cases.compile_fail("tests/ui/fail/both_roles.rs");
+  cases.compile_fail("tests/ui/fail/neither_role.rs");
+  cases.run()
+}

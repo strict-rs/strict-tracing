@@ -8,7 +8,7 @@
 //! # Examples
 //!
 //! ```
-//! # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tracing::subscriber::with_default;
 //! use tracing_mock::expect;
 //! use tracing_mock::subscriber;
@@ -21,7 +21,7 @@
 //!
 //! with_default(subscriber, || {
 //!   tracing::info!(field.name = "field_value");
-//! });
+//! })?;
 //!
 //! strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
 //! # Ok(())
@@ -34,11 +34,11 @@ use std::fmt;
 
 use crate::ancestry::ActualAncestry;
 use crate::ancestry::ExpectedAncestry;
-use crate::failure::ExpectationError;
-use crate::failure::ExpectationResult;
+use crate::expect::ExpectationError;
+use crate::expect::ExpectationResult;
+use crate::expect::ExpectedMetadata;
+use crate::expect::display_level;
 use crate::field;
-use crate::metadata::ExpectedMetadata;
-use crate::metadata::display_level;
 use crate::span;
 
 /// An expected event.
@@ -103,7 +103,7 @@ impl ExpectedEvent {
   /// # Examples
   ///
   /// ```no_run
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::subscriber::with_default;
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
@@ -114,7 +114,7 @@ impl ExpectedEvent {
   ///
   /// with_default(subscriber, || {
   ///   tracing::info!(field.name = "field_value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -124,7 +124,7 @@ impl ExpectedEvent {
   /// A different field value will cause the expectation to fail:
   ///
   /// ```no_run
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::subscriber::with_default;
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
@@ -135,7 +135,7 @@ impl ExpectedEvent {
   ///
   /// with_default(subscriber, || {
   ///   tracing::info!(field.name = "different_field_value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -165,7 +165,7 @@ impl ExpectedEvent {
   /// # Examples
   ///
   /// ```no_run
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::subscriber::with_default;
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
@@ -176,7 +176,7 @@ impl ExpectedEvent {
   ///
   /// with_default(subscriber, || {
   ///   tracing::warn!("this message is bad news");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -187,7 +187,7 @@ impl ExpectedEvent {
   /// recorded at any other level:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::subscriber::with_default;
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
@@ -198,7 +198,7 @@ impl ExpectedEvent {
   ///
   /// with_default(subscriber, || {
   ///   tracing::warn!("this message is bad news");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(
   ///   handle.finished().is_err(),
@@ -225,7 +225,7 @@ impl ExpectedEvent {
   /// # Examples
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::subscriber::with_default;
   /// use tracing_mock::{expect, subscriber};
   ///
@@ -238,7 +238,7 @@ impl ExpectedEvent {
   ///
   /// with_default(subscriber, || {
   ///     tracing::info!(target: "some_target", field = &"value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -248,7 +248,7 @@ impl ExpectedEvent {
   /// The test will fail if the target is different:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::subscriber::with_default;
   /// use tracing_mock::{expect, subscriber};
   ///
@@ -261,7 +261,7 @@ impl ExpectedEvent {
   ///
   /// with_default(subscriber, || {
   ///     tracing::info!(target: "a_different_target", field = &"value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(handle.finished().is_err(), "mock expectation mismatch returns an error")?;
   /// # Ok(())
@@ -299,7 +299,7 @@ impl ExpectedEvent {
   /// An explicit or contextual can be matched on an `ExpectedSpan`.
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::subscriber::with_default;
   /// use tracing_mock::{expect, subscriber};
   ///
@@ -317,7 +317,7 @@ impl ExpectedEvent {
   /// with_default(subscriber, || {
   ///     let parent = tracing::info_span!(target: "custom-target", "parent_span");
   ///     tracing::info!(parent: parent.id(), field = &"value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -329,7 +329,7 @@ impl ExpectedEvent {
   /// [`ExpectedId`] can be passed to match a span with that Id.
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::subscriber::with_default;
   /// use tracing_mock::{expect, subscriber};
   ///
@@ -343,7 +343,7 @@ impl ExpectedEvent {
   /// with_default(subscriber, || {
   ///     let parent = tracing::info_span!("parent_span");
   ///     tracing::info!(parent: parent.id(), field = &"value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -354,7 +354,7 @@ impl ExpectedEvent {
   /// an explicit root:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::subscriber::with_default;
   /// use tracing_mock::{expect, subscriber};
   ///
@@ -369,7 +369,7 @@ impl ExpectedEvent {
   /// with_default(subscriber, || {
   ///     let _guard = tracing::info_span!("contextual parent").entered();
   ///     tracing::info!(parent: None, field = &"value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -381,7 +381,7 @@ impl ExpectedEvent {
   /// parent span to expect.
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::subscriber::with_default;
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
@@ -395,7 +395,7 @@ impl ExpectedEvent {
   ///   let parent = tracing::info_span!("parent_span");
   ///   let _guard = parent.enter();
   ///   tracing::info!(field = &"value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -406,7 +406,7 @@ impl ExpectedEvent {
   /// root:
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::subscriber::with_default;
   /// use tracing_mock::expect;
   /// use tracing_mock::subscriber;
@@ -417,7 +417,7 @@ impl ExpectedEvent {
   ///
   /// with_default(subscriber, || {
   ///   tracing::info!(field = &"value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure_ok(handle.finished(), "mock expectations finished")?;
   /// # Ok(())
@@ -429,7 +429,7 @@ impl ExpectedEvent {
   /// expected.
   ///
   /// ```
-  /// # fn main() -> Result<(), strict_test_support::ConditionFailure> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing::subscriber::with_default;
   /// use tracing_mock::{expect, subscriber};
   ///
@@ -444,7 +444,7 @@ impl ExpectedEvent {
   /// with_default(subscriber, || {
   ///     let parent = tracing::info_span!("parent_span");
   ///     tracing::info!(parent: parent.id(), field = &"value");
-  /// });
+  /// })?;
   ///
   /// strict_test_support::ensure(handle.finished().is_err(), "mock expectation mismatch returns an error")?;
   /// # Ok(())
@@ -477,7 +477,7 @@ impl ExpectedEvent {
   /// # Examples
   ///
   /// ```no_run
-  /// # fn main() -> Result<(), strict_test_support::ResultFailure<tracing_core::subscriber::SubscriberError>> {
+  /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
   /// use tracing_mock::expect;
   /// use tracing_mock::layer;
   /// use tracing_subscriber::Layer;
@@ -495,7 +495,7 @@ impl ExpectedEvent {
   ///
   /// let _subscriber = tracing_subscriber::registry()
   ///   .with(layer.with_filter(tracing_subscriber::filter::filter_fn(move |_meta| true)))
-  ///   .set_default();
+  ///   .set_default()?;
   ///
   /// let grandparent = tracing::info_span!("grandparent_span");
   /// let _gp_guard = grandparent.enter();
@@ -647,6 +647,9 @@ mod tests {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -673,7 +676,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!(target: "mock_event_target", answer = 42_i64, "event metadata and fields match");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "matching event metadata and fields finish cleanly").map_err(TestError::from)
   }
@@ -685,7 +688,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!("event level does not match");
-    });
+    })?;
 
     ensure(handle.finished().is_err(), "event level mismatch is reported")
       .map(drop)
@@ -707,7 +710,7 @@ mod tests {
       let parent_span = tracing::info_span!("parent_span");
       let _guard = parent_span.enter();
       tracing::info!("inside parent");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "event ancestry matches the contextual parent span").map_err(TestError::from)
   }
@@ -725,7 +728,7 @@ mod tests {
       let parent_span = tracing::info_span!("parent_span");
       let _guard = parent_span.enter();
       tracing::info!("inside parent");
-    });
+    })?;
 
     ensure(handle.finished().is_err(), "event ancestry mismatch is reported")
       .map(drop)

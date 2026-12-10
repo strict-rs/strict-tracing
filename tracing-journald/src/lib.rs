@@ -7,11 +7,11 @@
 //!
 //! [`tracing`] is a framework for instrumenting Rust programs to collect
 //! scoped, structured, and async-aware diagnostics. `tracing-journald` provides a
-//! [`tracing_subscriber::Layer`] implementation for logging `tracing` spans
+//! [`tracing_subscriber::layer::Observer`] implementation for logging `tracing` spans
 //! and events to [`systemd-journald`][journald], on Linux distributions that
-//! use `systemd`.
+//! use `systemd`. It is added to a subscriber with `.with(...)` like any layer.
 //!
-//! *Compiler support: [requires `rustc` 1.96+][msrv]*
+//! *Compiler support: [requires `rustc` 1.100+][msrv]*
 //!
 //! [msrv]: #supported-rust-versions
 //! [`tracing`]: https://crates.io/crates/tracing
@@ -20,7 +20,7 @@
 //! ## Supported Rust Versions
 //!
 //! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.96. The current Tracing version is not guaranteed to build on
+//! version is 1.100. The current Tracing version is not guaranteed to build on
 //! Rust versions earlier than the minimum supported version.
 //!
 //! Tracing follows the same compiler support policies as the rest of the Tokio
@@ -63,6 +63,7 @@ use tracing_core::span::Id;
 use tracing_core::span::Record;
 use tracing_core::subscriber::SubscriberResult;
 use tracing_subscriber::layer::Context;
+use tracing_subscriber::layer::Observer;
 use tracing_subscriber::registry::LookupSpan;
 
 #[cfg(target_os = "linux")]
@@ -231,9 +232,8 @@ impl Layer {
         .next()
         .as_ref()
         .and_then(|path| Path::new(path).file_name())
-        .map(|name| name.to_string_lossy().into_owned())
         // If we fail to get the name of the current executable fall back to an empty string.
-        .unwrap_or_default(),
+        .map_or_default(|name| name.to_string_lossy().into_owned()),
       additional_fields: Vec::new(),
       priority_mappings: PriorityMappings::new(),
     };
@@ -440,7 +440,7 @@ fn user_journald_path() -> PathBuf {
   Path::new("/run/user").join(uid.to_string()).join("systemd/journal/socket")
 }
 
-impl<S> tracing_subscriber::Layer<S> for Layer
+impl<S> Observer<S> for Layer
 where
   S: Subscriber + for<'span> LookupSpan<'span>,
 {
@@ -460,7 +460,7 @@ where
 
     {
       let mut extensions = span.extensions_mut();
-      if extensions.get_mut::<SpanFields>().is_some() {
+      if extensions.contains::<SpanFields>() {
         return Ok(());
       }
       let _previous_fields = extensions.insert(SpanFields(buf));
@@ -477,14 +477,11 @@ where
       buf:          &mut recorded_fields,
       field_prefix: self.field_prefix.as_deref(),
     });
-    {
-      let mut exts = span.extensions_mut();
-      let Some(fields) = exts.get_mut::<SpanFields>() else {
-        return Ok(());
-      };
-      fields.0.extend_from_slice(&recorded_fields);
-      drop(exts);
-    };
+    // The new fields were serialized above, so the stored bytes change in one step that
+    // cannot fail. A span with no stored fields is left as it is.
+    let _appended = span
+      .extensions_mut()
+      .update::<SpanFields, _>(|fields| fields.0.extend_from_slice(&recorded_fields))?;
     Ok(())
   }
 
@@ -494,7 +491,7 @@ where
     // Record span fields
     for span in ctx.lookup_current().into_iter().flat_map(|span| span.scope().root_to_leaf()) {
       let exts = span.extensions();
-      if let Some(fields) = exts.get::<SpanFields>() {
+      if let Some(fields) = exts.get::<SpanFields>()? {
         buf.extend_from_slice(&fields.0);
       }
     }
@@ -854,10 +851,13 @@ mod tests {
   use std::sync::Arc;
 
   use parking_lot::Mutex;
-
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -1086,7 +1086,7 @@ mod tests {
       .with_syslog_identifier("journald-test".to_owned())
       .with_custom_fields([("EXTRA_FIELD", "extra")]);
     let counter = EventCounter::default();
-    let dispatcher = tracing::Dispatch::new(tracing_subscriber::registry().with(layer).with(counter.clone()));
+    let dispatcher = tracing::Dispatch::new(tracing_subscriber::registry().with(layer).with(counter.clone()))?;
 
     with_default(&dispatcher, || {
       let span = tracing::info_span!("journal_span", span_field = "before");

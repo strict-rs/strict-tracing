@@ -9,6 +9,16 @@ use tracing::Span;
 use tracing::subscriber::with_default;
 use tracing_attributes::instrument;
 use tracing_core::subscriber::SubscriberError;
+/// Native failures from these behavioral checks.
+#[derive(Debug, thiserror::Error)]
+enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
+  /// The mock expectations were not met.
+  #[error(transparent)]
+  Finished(#[from] ResultFailure<SubscriberError>),
+}
 use tracing_mock::expect;
 use tracing_mock::subscriber;
 use tracing_test::block_on_future;
@@ -35,7 +45,7 @@ async fn with_follows_from_async(causes: impl IntoIterator<Item = impl Into<Opti
 fn follows_from_current() {}
 
 #[test]
-fn follows_from_sync_test() -> Result<(), ResultFailure<SubscriberError>> {
+fn follows_from_sync_test() -> Result<(), TestError> {
   let cause_a = expect::span().named("cause_a");
   let cause_b = expect::span().named("cause_b");
   let cause_c = expect::span().named("cause_c");
@@ -60,14 +70,14 @@ fn follows_from_sync_test() -> Result<(), ResultFailure<SubscriberError>> {
     let runtime_cause_c = tracing::span!(Level::TRACE, "cause_c");
 
     with_follows_from_sync(&[runtime_cause_a, runtime_cause_b, runtime_cause_c]);
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
 
 #[test]
-fn follows_from_async_test() -> Result<(), ResultFailure<SubscriberError>> {
+fn follows_from_async_test() -> Result<(), TestError> {
   let cause_a = expect::span().named("cause_a");
   let cause_b = expect::span().named("cause_b");
   let cause_c = expect::span().named("cause_c");
@@ -96,14 +106,14 @@ fn follows_from_async_test() -> Result<(), ResultFailure<SubscriberError>> {
 
       with_follows_from_async(&[runtime_cause_a, runtime_cause_b, runtime_cause_c]).await;
     });
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
 
 #[test]
-fn follows_from_current_test() -> Result<(), ResultFailure<SubscriberError>> {
+fn follows_from_current_test() -> Result<(), TestError> {
   let cause = expect::span().named("cause");
   let consequence = expect::span().named("follows_from_current");
 
@@ -120,7 +130,7 @@ fn follows_from_current_test() -> Result<(), ResultFailure<SubscriberError>> {
 
   with_default(subscriber, || {
     tracing::span!(Level::TRACE, "cause").in_scope(follows_from_current);
-  });
+  })?;
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())

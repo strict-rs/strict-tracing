@@ -7,6 +7,9 @@ mod subscriber_registration {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// Retains the searched text and expected substring.
     #[error(transparent)]
     Substring(#[from] strict_test_support::SubstringFailure<String, String>),
@@ -31,7 +34,7 @@ mod subscriber_registration {
 
     with_default(subscriber, || {
       // The subscriber's on_register_dispatch is called when set as default
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -46,7 +49,7 @@ mod subscriber_registration {
 
     with_default(subscriber, || {
       tracing::info!("test event");
-    });
+    })?;
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
@@ -85,6 +88,9 @@ mod layer_registration {
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// Retains the searched text and expected substring.
     #[error(transparent)]
     Substring(#[from] strict_test_support::SubstringFailure<String, String>),
@@ -113,7 +119,7 @@ mod layer_registration {
     let (layer, handle) = layer::mock().on_register_dispatch().run_with_handle();
 
     let subscriber = tracing_subscriber::registry().with(layer);
-    let subscriber_guard = set_default(subscriber);
+    let subscriber_guard = set_default(subscriber)?;
 
     // The layer's on_register_dispatch is called when the subscriber is set as default
     drop(subscriber_guard);
@@ -127,7 +133,7 @@ mod layer_registration {
     let (layer, handle) = layer::mock().on_register_dispatch().event(expect::event()).run_with_handle();
 
     let subscriber = tracing_subscriber::registry().with(layer);
-    let subscriber_guard = set_default(subscriber);
+    let subscriber_guard = set_default(subscriber)?;
 
     tracing::info!("test event");
 
@@ -162,7 +168,7 @@ mod layer_registration {
     };
 
     let subscriber = tracing_subscriber::registry().with(non_forwarding_layer);
-    let subscriber_guard = set_default(subscriber);
+    let subscriber_guard = set_default(subscriber)?;
 
     // This event will be sent to the mock layer, which expects on_register_dispatch first
     error!("send an event");

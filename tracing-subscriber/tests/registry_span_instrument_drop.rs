@@ -10,9 +10,13 @@ mod tests {
   use std::sync::atomic::Ordering;
   use std::thread::spawn;
 
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -250,7 +254,7 @@ mod tests {
     };
     let subscriber = Arc::new(counting_subscriber.with(layer));
 
-    let span = with_default(Arc::clone(&subscriber), move || tracing::span!(Level::INFO, "span"));
+    let span = with_default(Arc::clone(&subscriber), move || tracing::span!(Level::INFO, "span"))?;
 
     let thread_result = spawn(move || {
       let _entered = span.entered();

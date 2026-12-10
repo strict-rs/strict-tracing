@@ -11,11 +11,21 @@ mod tests {
   use tracing::subscriber::set_default;
   use tracing::subscriber::with_default;
   use tracing_core::subscriber::SubscriberError;
+  /// Native failures from these behavioral checks.
+  #[derive(Debug, thiserror::Error)]
+  enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
+    /// The mock expectations were not met.
+    #[error(transparent)]
+    Finished(#[from] ResultFailure<SubscriberError>),
+  }
   use tracing_mock::*;
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn spans_dont_leak() -> Result<(), ResultFailure<SubscriberError>> {
+  fn spans_dont_leak() -> Result<(), TestError> {
     fn do_span() {
       let span = tracing::debug_span!("alice");
       let _entered = span.enter();
@@ -27,7 +37,7 @@ mod tests {
       .only()
       .run_with_handle();
 
-    let _guard = set_default(subscriber);
+    let _guard = set_default(subscriber)?;
 
     do_span();
 
@@ -45,7 +55,7 @@ mod tests {
       .only()
       .run_with_handle();
 
-    with_default(subscriber2, do_span);
+    with_default(subscriber2, do_span)?;
 
     do_span();
 
@@ -56,7 +66,7 @@ mod tests {
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
-  fn events_dont_leak() -> Result<(), ResultFailure<SubscriberError>> {
+  fn events_dont_leak() -> Result<(), TestError> {
     fn do_event() {
       tracing::debug!("alice");
     }
@@ -67,7 +77,7 @@ mod tests {
       .only()
       .run_with_handle();
 
-    let _guard = set_default(subscriber);
+    let _guard = set_default(subscriber)?;
 
     do_event();
 
@@ -78,7 +88,7 @@ mod tests {
       .only()
       .run_with_handle();
 
-    with_default(subscriber2, do_event);
+    with_default(subscriber2, do_event)?;
 
     do_event();
 

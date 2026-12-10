@@ -10,10 +10,13 @@ mod tests {
   use std::sync::Arc;
 
   use parking_lot::Mutex;
-
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -108,7 +111,7 @@ mod tests {
       // Log the error as part of the message so it goes through the
       // message sanitization path (not just Debug field formatting).
       tracing::error!("An error occurred: {}", malicious_error);
-    });
+    })?;
 
     let output = writer.get_output();
 
@@ -136,7 +139,7 @@ mod tests {
 
       // This should not cause ANSI injection
       tracing::info!("User input: {}", malicious_input);
-    });
+    })?;
 
     let output = writer.get_output();
 
@@ -160,7 +163,7 @@ mod tests {
       // JSON formatter should escape ANSI sequences
       tracing::info!("Testing: {}", malicious_input);
       tracing::info!(user_input = %malicious_input, "Field test");
-    });
+    })?;
 
     let output = writer.get_output();
 
@@ -189,7 +192,7 @@ mod tests {
 
       // Pretty formatter should escape ANSI sequences
       tracing::info!("Testing: {}", malicious_input);
-    });
+    })?;
 
     let output = writer.get_output();
 
@@ -222,7 +225,7 @@ mod tests {
         content: "\x1b]0;PWNED\x07\x1b[2J".to_owned(),
       };
       tracing::error!("{}", malicious_error);
-    });
+    })?;
 
     let output = writer.get_output();
 
@@ -265,7 +268,7 @@ mod tests {
 
       // This should escape C1 control characters to prevent 8-bit escape sequences
       tracing::info!("C1 controls: {}", c1_controls);
-    });
+    })?;
 
     let output = writer.get_output();
 
@@ -299,7 +302,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!("Trusted color: \x1b[31mTEST\x1b[0m");
-    });
+    })?;
 
     let output = writer.get_output();
 
@@ -327,7 +330,7 @@ mod tests {
 
     with_default(subscriber, || {
       tracing::info!("Trusted color: \x1b[31mTEST\x1b[0m");
-    });
+    })?;
 
     let output = writer.get_output();
     ensure_contains(

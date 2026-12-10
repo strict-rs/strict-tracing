@@ -19,6 +19,7 @@ use ratatui::widgets::Widget;
 use ratatui_textarea::Input;
 use ratatui_textarea::Key;
 use ratatui_textarea::TextArea;
+use tracing::subscriber::SubscriberError;
 use tracing::subscriber::with_default;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::ParseError;
@@ -48,8 +49,8 @@ struct App {
   preset_index: usize,
   /// Whether the app should exit its event loop.
   exit:         bool,
-  /// Last evaluated log widget or parse error.
-  log_widget:   Result<LogWidget, ParseError>,
+  /// Last evaluated log widget, or why the filter could not be shown.
+  log_widget:   Result<LogWidget, FilterError>,
 }
 
 impl App {
@@ -140,7 +141,7 @@ impl App {
   }
 
   /// Evaluates the current filter and returns a log widget with the filtered logs or an error.
-  fn evaluate_filter(&self) -> Result<LogWidget, ParseError> {
+  fn evaluate_filter(&self) -> Result<LogWidget, FilterError> {
     let filter = self.filter.lines().first().map_or_else(String::new, ToOwned::to_owned);
     let env_filter = EnvFilter::builder().parse(filter)?;
     let log_widget = LogWidget::default();
@@ -151,9 +152,20 @@ impl App {
     with_default(subscriber, || {
       simulate_logging();
       other_crate_span();
-    });
+    })?;
     Ok(log_widget)
   }
+}
+
+/// Why a filter could not be shown.
+#[derive(Debug, thiserror::Error)]
+enum FilterError {
+  /// The filter text is not a valid list of directives.
+  #[error(transparent)]
+  Parse(#[from] ParseError),
+  /// The subscriber built from the filter could not be registered as a dispatcher.
+  #[error(transparent)]
+  Register(#[from] SubscriberError),
 }
 
 /// A writer that collects logs into a buffer and can be displayed as a widget.

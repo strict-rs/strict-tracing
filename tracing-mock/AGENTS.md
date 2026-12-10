@@ -17,7 +17,7 @@ Internally each step is an `expect::Expect` variant pushed onto a `VecDeque`; th
 - `subscriber.rs` — `MockSubscriber` (the builder, generic over a `Fn(&Metadata) -> bool` filter set via `.with_filter`) and `MockHandle`. Implements `tracing_core::Subscriber` directly, so it works anywhere a bare `Subscriber` does — including `no_std`-shaped tests and `tracing-core`'s own suite. This module is always available.
 - `layer.rs` — `MockLayer` + `MockLayerBuilder`, the `tracing-subscriber` `Layer` equivalent, for testing a layer *within* a `Registry` stack (add `.on_register_dispatch()` and per-layer `.named(...)`). **Gated on the optional `tracing-subscriber` feature** (`#[cfg(feature = "tracing-subscriber")]` in `lib.rs`); without it only the `MockSubscriber` path exists.
 - `expect.rs` — the `expect::{...}` constructors and the private `Expect` enum that unifies them.
-- `event.rs`, `span.rs`, `field.rs`, `metadata.rs`, `ancestry.rs` — the matcher types named above plus shared `ExpectedMetadata`/`ExpectedAncestry` matching logic.
+- `event.rs`, `span.rs`, `field.rs`, `ancestry.rs` — the matcher types named above, including the shared `ExpectedAncestry` logic. The `ExpectedMetadata` matching shared by spans and events lives in `expect.rs`.
 
 ## Gotchas
 

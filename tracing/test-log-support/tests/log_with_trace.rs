@@ -13,7 +13,7 @@ mod tests {
     Output(#[from] strict_test_support::ComparisonFailure<Option<String>, Option<String>>),
     /// Installing the global tracing subscriber failed.
     #[error(transparent)]
-    Subscriber(#[from] strict_test_support::ResultFailure<SetGlobalDefaultError>),
+    Subscriber(#[from] strict_test_support::ResultFailure<GlobalDefaultError>),
   }
 
   use std::num::NonZeroU16;
@@ -31,7 +31,7 @@ mod tests {
   use tracing::span::Attributes;
   use tracing::span::Id;
   use tracing::span::Record;
-  use tracing::subscriber::SetGlobalDefaultError;
+  use tracing::subscriber::GlobalDefaultError;
   use tracing::subscriber::SubscriberResult;
   use tracing::subscriber::set_global_default;
   use tracing::trace;

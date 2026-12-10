@@ -5,7 +5,7 @@ use std::fmt;
 use tracing::Metadata;
 use tracing::Span;
 
-use crate::layer::WithContext;
+use crate::WithContext;
 
 /// A captured trace of [`tracing`] spans.
 ///
@@ -283,6 +283,19 @@ impl fmt::Debug for SpanTrace {
 mod tests {
 
   use strict_test_support::ConditionFailure;
+  use tracing::subscriber::SubscriberError;
+
+  /// Native failures from these behavioral checks.
+  #[derive(Debug, thiserror::Error)]
+  enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
+    /// A boolean expectation failed.
+    #[error(transparent)]
+    Condition(#[from] ConditionFailure),
+  }
+
   use strict_test_support::ensure;
   use tracing::Level;
   use tracing::span;
@@ -294,7 +307,7 @@ mod tests {
   use crate::ErrorLayer;
 
   #[test]
-  fn capture_supported() -> Result<(), ConditionFailure> {
+  fn capture_supported() -> Result<(), TestError> {
     let subscriber = Registry::default().with(ErrorLayer::default());
 
     with_default(subscriber, || -> Result<(), ConditionFailure> {
@@ -308,11 +321,12 @@ mod tests {
         "active span with error layer captures a span trace",
       )
       .map(drop)
-    })
+    })?
+    .map_err(TestError::from)
   }
 
   #[test]
-  fn capture_empty() -> Result<(), ConditionFailure> {
+  fn capture_empty() -> Result<(), TestError> {
     let subscriber = Registry::default().with(ErrorLayer::default());
 
     with_default(subscriber, || -> Result<(), ConditionFailure> {
@@ -323,11 +337,12 @@ mod tests {
         "error layer without an active span captures an empty trace",
       )
       .map(drop)
-    })
+    })?
+    .map_err(TestError::from)
   }
 
   #[test]
-  fn capture_unsupported() -> Result<(), ConditionFailure> {
+  fn capture_unsupported() -> Result<(), TestError> {
     let subscriber = Registry::default();
 
     with_default(subscriber, || -> Result<(), ConditionFailure> {
@@ -341,6 +356,7 @@ mod tests {
         "subscriber without error layer cannot capture span traces",
       )
       .map(drop)
-    })
+    })?
+    .map_err(TestError::from)
   }
 }

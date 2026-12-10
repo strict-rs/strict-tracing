@@ -1,13 +1,23 @@
 use strict_test_support::ResultFailure;
 use strict_test_support::ensure_ok;
 use tracing_core::subscriber::SubscriberError;
+/// Native failures from these behavioral checks.
+#[derive(Debug, thiserror::Error)]
+enum TestError {
+  /// The subscriber could not be registered as a dispatcher.
+  #[error(transparent)]
+  Registration(#[from] SubscriberError),
+  /// The mock expectations were not met.
+  #[error(transparent)]
+  Finished(#[from] ResultFailure<SubscriberError>),
+}
 use tracing_mock::expect;
 use tracing_mock::layer::MockLayer;
 
 use super::*;
 
 #[test]
-fn filters_span_scopes() -> Result<(), ResultFailure<SubscriberError>> {
+fn filters_span_scopes() -> Result<(), TestError> {
   let (debug_layer, debug_handle) = layer::named("debug")
     .enter(expect::span().at_level(Level::DEBUG))
     .enter(expect::span().at_level(Level::INFO))
@@ -56,7 +66,7 @@ fn filters_span_scopes() -> Result<(), ResultFailure<SubscriberError>> {
     .with(debug_layer.with_filter(LevelFilter::DEBUG))
     .with(info_layer.with_filter(LevelFilter::INFO))
     .with(warn_layer.with_filter(LevelFilter::WARN));
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   {
     let _trace = tracing::trace_span!("my_span").entered();
@@ -74,7 +84,7 @@ fn filters_span_scopes() -> Result<(), ResultFailure<SubscriberError>> {
 }
 
 #[test]
-fn filters_interleaved_span_scopes() -> Result<(), ResultFailure<SubscriberError>> {
+fn filters_interleaved_span_scopes() -> Result<(), TestError> {
   fn target_layer(target: &'static str) -> (MockLayer, subscriber::MockHandle) {
     layer::named(format!("target_{target}"))
       .enter(expect::span().with_target(target))
@@ -121,7 +131,7 @@ fn filters_interleaved_span_scopes() -> Result<(), ResultFailure<SubscriberError
       let target = meta.target();
       target == "b" || target == module_path!()
     })));
-  let _subscriber = set_default(subscriber);
+  let _subscriber = set_default(subscriber)?;
 
   {
     let _a1 = tracing::trace_span!(target: "a", "a/trace").entered();

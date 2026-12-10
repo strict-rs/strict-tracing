@@ -8,9 +8,14 @@ mod tests {
   use std::thread;
   use std::thread::JoinHandle;
   use std::time::Duration;
+
+  use tracing_core::subscriber::SubscriberError;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -66,7 +71,7 @@ mod tests {
         // We use a sleep to ensure the starting order of the 2 threads.
         let subscriber = CallsiteTrackingSubscriber::new().with_register_delay(Duration::from_micros(register_sleep_micros));
         let handle = subscriber.handle();
-        let _dispatch_guard = set_default(&Dispatch::new(subscriber));
+        let _dispatch_guard = set_default(&Dispatch::new(subscriber)?);
         let _interest = CALLSITE.interest();
 
         let meta = CALLSITE.metadata();

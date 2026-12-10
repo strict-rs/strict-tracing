@@ -25,7 +25,7 @@ use std::io::stdout;
 
 use tracing_appender::non_blocking;
 use tracing_appender::rolling;
-use tracing_subscriber::Layer as _;
+use tracing_subscriber::Observer as _;
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::fmt;

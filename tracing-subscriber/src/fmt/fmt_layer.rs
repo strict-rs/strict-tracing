@@ -23,6 +23,7 @@ use tracing_core::span::Attributes;
 use tracing_core::span::Current;
 use tracing_core::span::Id;
 use tracing_core::span::Record;
+use tracing_core::subscriber::SubscriberError;
 use tracing_core::subscriber::SubscriberResult;
 
 use crate::field::RecordFields;
@@ -33,11 +34,18 @@ use crate::fmt::TestWriter;
 use crate::fmt::format;
 use crate::layer::Context;
 use crate::layer;
+use crate::registry::Extensions;
 use crate::registry::LookupSpan;
 use crate::registry::SpanRef;
 use crate::registry;
+use crate::update::UpdateError;
 
-/// A [`Layer`] that logs formatted representations of `tracing` events.
+/// A layer that logs formatted representations of `tracing` events.
+///
+/// This type is an [`Observer`]: it writes what it is shown and never disables a
+/// span or event. It is added to a subscriber with `.with(...)` like any layer.
+/// When it cannot write an event or format a span's fields, it returns the error
+/// from that notification and the other layers are not affected.
 ///
 /// ## Examples
 ///
@@ -84,7 +92,7 @@ use crate::registry;
 /// # let _result = tracing::subscriber::set_global_default(subscriber);
 /// ```
 ///
-/// [`Layer`]: super::layer::Layer
+/// [`Observer`]: crate::layer::Observer
 #[cfg_attr(docsrs, doc(cfg(all(feature = "fmt", feature = "std"))))]
 #[derive(Debug)]
 pub struct Layer<S, N = format::DefaultFields, E = format::Format<format::Full>, W = fn() -> io::Stdout> {
@@ -218,7 +226,7 @@ where
   ///
   /// let layer = fmt::layer().event_format(format().compact());
   /// # // this is necessary for type inference.
-  /// # use tracing_subscriber::Layer as _;
+  /// # use tracing_subscriber::Observer as _;
   /// # let _ = layer.with_subscriber(tracing_subscriber::registry::Registry::default());
   /// ```
   /// [`FormatEvent`]: format::FormatEvent
@@ -249,7 +257,7 @@ where
   /// ```rust
   /// let layer = tracing_subscriber::fmt::layer().map_event_format(|e| e.compact());
   /// # // this is necessary for type inference.
-  /// # use tracing_subscriber::Layer as _;
+  /// # use tracing_subscriber::Observer as _;
   /// # let _ = layer.with_subscriber(tracing_subscriber::registry::Registry::default());
   /// ```
   pub fn map_event_format<E2>(self, f: impl FnOnce(E) -> E2) -> Layer<S, N, E2, W>
@@ -283,7 +291,7 @@ impl<S, N, E, W> Layer<S, N, E, W> {
   ///
   /// let layer = fmt::layer().with_writer(io::stderr);
   /// # // this is necessary for type inference.
-  /// # use tracing_subscriber::Layer as _;
+  /// # use tracing_subscriber::Observer as _;
   /// # let _ = layer.with_subscriber(tracing_subscriber::registry::Registry::default());
   /// ```
   pub fn with_writer<W2>(self, make_writer: W2) -> Layer<S, N, E, W2>
@@ -387,7 +395,7 @@ impl<S, N, E, W> Layer<S, N, E, W> {
   ///
   /// let layer = fmt::layer().with_test_writer();
   /// # // this is necessary for type inference.
-  /// # use tracing_subscriber::Layer as _;
+  /// # use tracing_subscriber::Observer as _;
   /// # let _ = layer.with_subscriber(tracing_subscriber::registry::Registry::default());
   /// ```
   /// [capturing]:
@@ -501,7 +509,7 @@ impl<S, N, E, W> Layer<S, N, E, W> {
   /// let stderr = std::io::stderr.with_max_level(Level::WARN);
   /// let layer = fmt::layer().map_writer(move |w| stderr.or_else(w));
   /// # // this is necessary for type inference.
-  /// # use tracing_subscriber::Layer as _;
+  /// # use tracing_subscriber::Observer as _;
   /// # let _ = layer.with_subscriber(tracing_subscriber::registry::Registry::default());
   /// ```
   pub fn map_writer<W2>(self, f: impl FnOnce(W) -> W2) -> Layer<S, N, E, W2>
@@ -546,7 +554,7 @@ impl<S, N, E, W> Layer<S, N, E, W> {
   /// use tracing_subscriber::field::MakeExt;
   /// let layer = tracing_subscriber::fmt::layer().map_fmt_fields(|f| f.debug_alt());
   /// # // this is necessary for type inference.
-  /// # use tracing_subscriber::Layer as _;
+  /// # use tracing_subscriber::Observer as _;
   /// # let _ = layer.with_subscriber(tracing_subscriber::registry::Registry::default());
   /// ```
   pub fn map_fmt_fields<N2>(self, f: impl FnOnce(N) -> N2) -> Layer<S, N2, E, W>
@@ -844,19 +852,16 @@ fn nanos_between(start: Instant, end: Instant) -> u64 {
   u64::try_from(nanos).unwrap_or(u64::MAX)
 }
 
-/// Writes a best-effort internal formatter error to stderr.
-fn write_internal_error(args: fmt::Arguments<'_>) {
-  let mut stderr = io::stderr();
-  let _result: io::Result<()> = io::Write::write_fmt(&mut stderr, args);
-}
-
-/// Logs a writer failure produced while reporting a formatting event.
-fn log_internal_write_error(enabled: bool, result: io::Result<()>, context: &str) {
-  if !enabled {
-    return;
-  }
-  if let Err(error) = result {
-    write_internal_error(format_args!("[tracing-subscriber] {context} Error: {error}\n"));
+/// Returns a writer failure as the error of the callback that met it, when internal errors
+/// are reported.
+///
+/// The error goes back to the caller of the callback. The layer writes no line of its own, so
+/// a writer that keeps failing is reported at the pace of
+/// [`report_unreturned`](tracing_core::dispatcher::report_unreturned).
+fn internal_write_error(enabled: bool, result: io::Result<()>, context: &str) -> SubscriberResult {
+  match result {
+    Err(error) if enabled => Err(SubscriberError::new(format_args!("[tracing-subscriber] {context} Error: {error}"))),
+    Ok(()) | Err(_) => Ok(()),
   }
 }
 
@@ -930,6 +935,10 @@ impl<E: ?Sized> Default for FormattedFields<E> {
 impl<E: ?Sized> FormattedFields<E> {
   /// Returns a new `FormattedFields`.
   #[must_use]
+  #[allow(
+    clippy::single_call_fn,
+    reason = "`tracing-error` builds the span fields it stores through this constructor"
+  )]
   pub fn new(fields: String) -> Self {
     Self {
       fields,
@@ -958,6 +967,35 @@ impl<E: ?Sized> FormattedFields<E> {
   /// Returns mutable access to the formatted field string for formatters.
   pub(in crate::fmt) const fn fields_mut(&mut self) -> &mut String {
     &mut self.fields
+  }
+}
+
+impl<E: ?Sized + 'static> FormattedFields<E> {
+  /// Text the built-in text formatters show in place of span fields that an unfinished
+  /// update left half-changed.
+  const UNAVAILABLE: &'static str = "<fields unavailable>";
+
+  /// Returns the field text a formatter shows for a span.
+  ///
+  /// This is the stored text, `None` when no fields are stored, and a placeholder when the
+  /// stored fields were left incomplete by an update that did not finish. The event is still
+  /// written in that case, without text that may be half-changed.
+  pub(in crate::fmt) fn shown<'extensions>(extensions: &'extensions Extensions<'_>) -> Option<&'extensions str> {
+    match extensions.get::<Self>() {
+      Ok(fields) => fields.map(|stored| stored.fields.as_str()),
+      Err(_incomplete) => Some(Self::UNAVAILABLE),
+    }
+  }
+}
+
+impl<E: ?Sized> Clone for FormattedFields<E> {
+  fn clone(&self) -> Self {
+    Self {
+      fields:             self.fields.clone(),
+      _format_fields:     PhantomData,
+      was_ansi:           self.was_ansi,
+      was_ansi_sanitized: self.was_ansi_sanitized,
+    }
   }
 }
 
@@ -1005,7 +1043,33 @@ macro_rules! with_event_from_span {
     };
 }
 
-impl<S, N, E, W> layer::Layer<S> for Layer<S, N, E, W>
+impl<S, N, E, W> Layer<S, N, E, W>
+where
+  N: for<'writer> FormatFields<'writer> + 'static,
+{
+  /// Formats `fields` into a new stored representation.
+  ///
+  /// This is the step of a span-field update that can fail. Nothing stored is touched here, so
+  /// a formatting error leaves the fields a span already has as they were.
+  fn format_stored_fields<R: RecordFields>(&self, span_name: &str, fields: R) -> SubscriberResult<FormattedFields<N>> {
+    let mut formatted = FormattedFields::<N>::new(String::new());
+    formatted.was_ansi = self.flags.is_ansi();
+    formatted.was_ansi_sanitized = self.flags.ansi_sanitization();
+    match self.fmt_fields.format_fields(formatted.as_writer(), fields) {
+      Ok(()) => Ok(formatted),
+      Err(fmt::Error) => Err(Self::unformatted_fields(span_name)),
+    }
+  }
+
+  /// Returns the error for span fields that could not be formatted.
+  fn unformatted_fields(span_name: &str) -> SubscriberError {
+    SubscriberError::new(format_args!(
+      "[tracing-subscriber] Unable to format span fields, ignoring fields for span `{span_name}`"
+    ))
+  }
+}
+
+impl<S, N, E, W> layer::Observer<S> for Layer<S, N, E, W>
 where
   S: Subscriber + for<'a> LookupSpan<'a>,
   N: for<'writer> FormatFields<'writer> + 'static,
@@ -1018,56 +1082,59 @@ where
     };
     let mut extensions = span.extensions_mut();
 
-    if extensions.get_mut::<FormattedFields<N>>().is_none() {
-      let mut fields = FormattedFields::<N>::new(String::new());
-      fields.was_ansi = self.flags.is_ansi();
-      fields.was_ansi_sanitized = self.flags.ansi_sanitization();
-      if self.fmt_fields.format_fields(fields.as_writer(), attrs).is_ok() {
+    // The fields are formatted before anything is stored, so a formatting failure stores
+    // nothing. It is returned once the rest of this notification has run.
+    let stored = if extensions.contains::<FormattedFields<N>>() {
+      Ok(())
+    } else {
+      self.format_stored_fields(attrs.metadata().name(), attrs).map(|fields| {
         let _previous = extensions.insert(fields);
-      } else {
-        write_internal_error(format_args!(
-          "[tracing-subscriber] Unable to format span fields, ignoring fields for span `{}`\n",
-          attrs.metadata().name()
-        ));
-      }
-    }
+      })
+    };
 
-    if self.fmt_span.fmt_timing && self.fmt_span.trace_close() && extensions.get_mut::<Timings>().is_none() {
+    if self.fmt_span.fmt_timing && self.fmt_span.trace_close() && !extensions.contains::<Timings>() {
       let _previous = extensions.insert(Timings::new());
     }
 
+    let mut announced = Ok(());
     if self.fmt_span.trace_new() {
       with_event_from_span!(id, span, "message" = "new", |event| {
         drop(extensions);
         drop(span);
-        self.on_event(&event, ctx)?;
+        announced = self.on_event(&event, ctx);
       });
     }
 
-    Ok(())
+    SubscriberError::both(stored, announced)
   }
 
   fn on_record(&self, id: Id, values: &Record<'_>, ctx: Context<'_, S>) -> SubscriberResult {
     let Some(span) = ctx.span(id) else {
       return Ok(());
     };
+    let mut extensions = span.extensions_mut();
 
-    {
-      let mut extensions = span.extensions_mut();
-      if let Some(fields) = extensions.get_mut::<FormattedFields<N>>() {
-        let _result: fmt::Result = self.fmt_fields.add_fields(fields, values);
-        return Ok(());
-      }
+    // The new field text is built from a copy. The stored fields are replaced only once that
+    // has succeeded, so a failure keeps the fields the span had before.
+    let appended = extensions.try_update::<FormattedFields<N>, _, _, _>(
+      |current| {
+        let mut next = current.clone();
+        self.fmt_fields.add_fields(&mut next, values).map(|()| next)
+      },
+      |stored, next| *stored = next,
+    );
+    match appended {
+      Ok(Some(())) => return Ok(()),
+      Ok(None) => {}
+      Err(UpdateError::Failed(fmt::Error)) => return Err(Self::unformatted_fields(span.name())),
+      Err(UpdateError::Incomplete(incomplete)) => return Err(incomplete.into()),
     }
 
-    let mut fields = FormattedFields::<N>::new(String::new());
-    fields.was_ansi = self.flags.is_ansi();
-    fields.was_ansi_sanitized = self.flags.ansi_sanitization();
-    if self.fmt_fields.format_fields(fields.as_writer(), values).is_ok() {
-      let mut extensions = span.extensions_mut();
-      let _previous = extensions.insert(fields);
-    }
-
+    // The span has no stored fields yet. The lock is kept from the check above to this
+    // insertion, so two records on one span cannot both find it empty.
+    let fields = self.format_stored_fields(span.name(), values)?;
+    let _previous = extensions.insert(fields);
+    drop(extensions);
     Ok(())
   }
 
@@ -1079,14 +1146,14 @@ where
       return Ok(());
     };
     let mut extensions = span.extensions_mut();
-    if let Some(timings) = extensions.get_mut::<Timings>() {
+    let _timed = extensions.update::<Timings, _>(|timings| {
       if timings.entered_count == 0 {
         let now = Instant::now();
         timings.idle = timings.idle.saturating_add(nanos_between(timings.last, now));
         timings.last = now;
       }
       timings.entered_count = timings.entered_count.saturating_add(1);
-    }
+    })?;
 
     if self.fmt_span.trace_enter() {
       with_event_from_span!(id, span, "message" = "enter", |event| {
@@ -1107,14 +1174,14 @@ where
       return Ok(());
     };
     let mut extensions = span.extensions_mut();
-    if let Some(timings) = extensions.get_mut::<Timings>() {
+    let _timed = extensions.update::<Timings, _>(|timings| {
       timings.entered_count = timings.entered_count.saturating_sub(1);
       if timings.entered_count == 0 {
         let now = Instant::now();
         timings.busy = timings.busy.saturating_add(nanos_between(timings.last, now));
         timings.last = now;
       }
-    }
+    })?;
 
     if self.fmt_span.trace_exit() {
       with_event_from_span!(id, span, "message" = "exit", |event| {
@@ -1135,7 +1202,7 @@ where
       return Ok(());
     };
     let extensions = span.extensions();
-    if let Some(timing) = extensions.get::<Timings>() {
+    if let Some(timing) = extensions.get::<Timings>()? {
       let Timings {
         busy,
         mut idle,
@@ -1177,7 +1244,7 @@ where
       let buf = event_buffer.as_mut_string();
 
       let format_context = self.make_ctx(ctx, event);
-      match self.fmt_event.format_event(
+      let written = match self.fmt_event.format_event(
         &format_context,
         format::Writer::new(buf)
           .with_ansi(self.flags.is_ansi())
@@ -1187,29 +1254,28 @@ where
         Ok(()) => {
           let mut writer = self.make_writer.make_writer_for(event.metadata());
           let res = io::Write::write_all(&mut writer, buf.as_bytes());
-          log_internal_write_error(
+          internal_write_error(
             self.flags.log_internal_errors(),
             res,
             "Unable to write an event to the Writer for this Subscriber!",
-          );
+          )
         }
         Err(_) if self.flags.log_internal_errors() => {
           let err_msg = format!("Unable to format the following event. Name: {}\n", event.metadata().name());
           let mut writer = self.make_writer.make_writer_for(event.metadata());
           let res = io::Write::write_all(&mut writer, err_msg.as_bytes());
-          log_internal_write_error(
+          internal_write_error(
             true,
             res,
             "Unable to write an \"event formatting error\" to the Writer for this Subscriber!",
-          );
+          )
         }
-        Err(_) => {}
-      }
+        Err(_) => Ok(()),
+      };
 
       buf.clear();
-    });
-
-    Ok(())
+      written
+    })
   }
 
   fn downcast_ref_by_id(&self, id: TypeId) -> Option<&dyn Any> {
@@ -1480,17 +1546,20 @@ mod test {
   use crate::fmt::format::Format;
   use crate::fmt::format::test::MockTime;
   use crate::fmt::format;
-  use crate::fmt::layer::Layer as _;
   use crate::fmt::test::MockMakeWriter;
   use crate::fmt::test::MockWriter;
   use crate::fmt::time;
   use crate::fmt;
+  use crate::layer::Observer as _;
   use crate::registry::LookupSpan;
   use crate::reload;
 
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// The subscriber could not be registered as a dispatcher.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -1509,28 +1578,34 @@ mod test {
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
     ComparisonString(#[from] strict_test_support::ComparisonFailure<String, String>),
+    /// Retains both compared counts.
+    #[error(transparent)]
+    ComparisonCount(#[from] strict_test_support::ComparisonFailure<usize, usize>),
   }
 
   use tracing::field::Empty;
   use tracing::subscriber::with_default;
   use tracing_core::dispatcher::Dispatch;
+  use tracing_core::dispatcher::Operation;
+  use tracing_core::dispatcher::unreturned_count;
 
   #[test]
-  fn impls() {
+  fn impls() -> Result<(), TestError> {
     let uptime_format = Format::default().with_timer(time::Uptime::default());
     let uptime_layer = Layer::default().event_format(uptime_format);
     let uptime_subscriber = uptime_layer.with_subscriber(Registry::default());
-    let _uptime_dispatch = Dispatch::new(uptime_subscriber);
+    let _uptime_dispatch = Dispatch::new(uptime_subscriber)?;
 
     let default_format = Format::default();
     let default_layer = Layer::default().event_format(default_format);
     let default_subscriber = default_layer.with_subscriber(Registry::default());
-    let _default_dispatch = Dispatch::new(default_subscriber);
+    let _default_dispatch = Dispatch::new(default_subscriber)?;
 
     let compact_format = Format::default().compact();
     let compact_layer = Layer::default().event_format(compact_format);
     let compact_subscriber = compact_layer.with_subscriber(Registry::default());
-    let _compact_dispatch = Dispatch::new(compact_subscriber);
+    let _compact_dispatch = Dispatch::new(compact_subscriber)?;
+    Ok(())
   }
 
   #[test]
@@ -1539,7 +1614,7 @@ mod test {
     let fmt_layer = Layer::default().event_format(default_format);
     let subscriber = fmt_layer.with_subscriber(Registry::default());
 
-    let dispatch = Dispatch::new(subscriber);
+    let dispatch = Dispatch::new(subscriber)?;
     ensure(
       dispatch.downcast_ref::<Layer<Registry>>().is_some(),
       "dispatch downcasts to fmt layer",
@@ -1553,7 +1628,7 @@ mod test {
     let default_format = Format::default();
     let fmt_layer = Layer::default().event_format(default_format);
     let subscriber = fmt_layer.with_subscriber(Registry::default());
-    let dispatch = Dispatch::new(subscriber);
+    let dispatch = Dispatch::new(subscriber)?;
     ensure(
       dispatch.downcast_ref::<format::DefaultFields>().is_some(),
       "dispatch downcasts to default fields",
@@ -1600,7 +1675,7 @@ mod test {
 
     with_default(subscriber, || {
       tracing::info!(?AlwaysError);
-    });
+    })?;
     let actual = sanitize_timings(&make_writer.get_string())?;
 
     // Only assert the start because the line number and callsite may change.
@@ -1631,7 +1706,7 @@ mod test {
 
     with_default(subscriber, || {
       tracing::info!(?AlwaysError);
-    });
+    })?;
     let actual = sanitize_timings(&make_writer.get_string())?;
     ensure_eq(
       String::from(actual.as_str()),
@@ -1656,7 +1731,7 @@ mod test {
     with_default(subscriber, || {
       let span1 = tracing::info_span!("span1", x = 42);
       let _entered = span1.enter();
-    });
+    })?;
     let actual = sanitize_timings(&make_writer.get_string())?;
     ensure_eq(
       String::from(actual.as_str()),
@@ -1682,7 +1757,7 @@ mod test {
     with_default(subscriber, || {
       let span1 = tracing::info_span!("span1", x = 42);
       let _entered = span1.enter();
-    });
+    })?;
     let actual = sanitize_timings(&make_writer.get_string())?;
     ensure_eq(String::from(actual.as_str()), String::from(expected), message)
       .map(drop)
@@ -1717,7 +1792,7 @@ mod test {
     with_default(subscriber, || {
       let span1 = tracing::info_span!("span1", x = 42);
       let _entered = span1.enter();
-    });
+    })?;
     let actual = sanitize_timings(&make_writer.get_string())?;
     let expected = "span1{x=42}: tracing_subscriber::fmt::fmt_layer::test: close\n";
     ensure_eq(
@@ -1783,7 +1858,7 @@ mod test {
       let span2 = tracing::info_span!(target: "writer2", "writer2_span");
       let _entered_writer2 = span2.enter();
       tracing::warn!(target: "writer1", "hello writer1!");
-    });
+    })?;
 
     let writer1_output = sanitize_timings(&make_writer1.get_string())?;
     let expected_writer1 = "fake time writer1_span{x=42}:writer2_span: hello writer1!\nfake time writer1_span{x=42}: close timing timing\n";
@@ -1820,13 +1895,139 @@ mod test {
       let _recorded_span = span.record("second", 2);
       let _entered = span.enter();
       tracing::info!("hello");
-    });
+    })?;
 
     let expected = "fake time span1{first=1 second=2}: tracing_subscriber::fmt::fmt_layer::test: hello\n";
     ensure_eq(
       String::from(make_writer.get_string().as_str()),
       String::from(expected),
       "recorded span fields are appended with a separator",
+    )
+    .map(drop)
+    .map_err(TestError::from)
+  }
+
+  /// Field formatter that formats new fields like the default one and cannot append to
+  /// fields a span already has.
+  #[derive(Debug, Default)]
+  struct CannotAppend;
+
+  impl<'writer> FormatFields<'writer> for CannotAppend {
+    fn format_fields<R: RecordFields>(&self, writer: format::Writer<'writer>, fields: R) -> FmtResult {
+      format::DefaultFields::default().format_fields(writer, fields)
+    }
+
+    fn add_fields(&self, current: &'writer mut FormattedFields<Self>, _fields: &Record<'_>) -> FmtResult {
+      // The append fails after it has written into the fields it was given.
+      current.fields_mut().push_str(" half-written");
+      Err(FmtError)
+    }
+  }
+
+  /// Field formatter that cannot format anything.
+  #[derive(Debug, Default)]
+  struct CannotFormat;
+
+  impl<'writer> FormatFields<'writer> for CannotFormat {
+    fn format_fields<R: RecordFields>(&self, _writer: format::Writer<'writer>, _fields: R) -> FmtResult {
+      Err(FmtError)
+    }
+  }
+
+  /// Writer that refuses every write.
+  #[derive(Debug)]
+  struct ClosedWriter;
+
+  impl io::Write for ClosedWriter {
+    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+      Err(io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+      Ok(())
+    }
+  }
+
+  #[test]
+  fn a_failed_record_keeps_the_fields_a_span_already_had() -> Result<(), TestError> {
+    let make_writer = MockMakeWriter::default();
+    let subscriber = Layer::<Registry>::new()
+      .fmt_fields(CannotAppend)
+      .with_writer(make_writer.clone())
+      .with_level(false)
+      .with_ansi(false)
+      .with_timer(MockTime)
+      .with_subscriber(Registry::default());
+
+    let unreturned_before = unreturned_count(Operation::Record);
+    with_default(subscriber, || {
+      let span = tracing::info_span!("span1", first = 1, second = Empty);
+      let _recorded_span = span.record("second", 2);
+      let _entered = span.enter();
+      tracing::info!("hello");
+    })?;
+
+    let expected = "fake time span1{first=1}: tracing_subscriber::fmt::fmt_layer::test: hello\n";
+    ensure_eq(
+      String::from(make_writer.get_string().as_str()),
+      String::from(expected),
+      "a failed record leaves the earlier fields as they were",
+    )
+    .map(drop)?;
+    ensure_eq(
+      unreturned_count(Operation::Record),
+      unreturned_before.saturating_add(1),
+      "the failed record is returned by the layer and reported once",
+    )
+    .map(drop)
+    .map_err(TestError::from)
+  }
+
+  #[test]
+  fn span_fields_that_cannot_be_formatted_are_reported_and_the_span_is_kept() -> Result<(), TestError> {
+    let subscriber = Layer::<Registry>::new()
+      .fmt_fields(CannotFormat)
+      .with_writer(MockMakeWriter::default())
+      .with_subscriber(Registry::default());
+
+    let unreturned_before = unreturned_count(Operation::NewSpan);
+    let span_was_created = with_default(subscriber, || tracing::info_span!("span1", first = 1).id().is_some())?;
+
+    ensure(span_was_created, "the span is created although its fields could not be formatted").map(drop)?;
+    ensure_eq(
+      unreturned_count(Operation::NewSpan),
+      unreturned_before.saturating_add(1),
+      "the formatting failure is returned by the layer and reported once",
+    )
+    .map(drop)
+    .map_err(TestError::from)
+  }
+
+  #[test]
+  fn a_failed_event_write_is_returned_only_when_internal_errors_are_reported() -> Result<(), TestError> {
+    let reporting = Layer::<Registry>::new()
+      .with_writer(|| ClosedWriter)
+      .log_internal_errors(true)
+      .with_subscriber(Registry::default());
+    let before_reporting = unreturned_count(Operation::Event);
+    with_default(reporting, || tracing::info!("cannot be written"))?;
+    let after_reporting = unreturned_count(Operation::Event);
+    ensure_eq(
+      after_reporting,
+      before_reporting.saturating_add(1),
+      "a failed write is returned by the layer and reported once",
+    )
+    .map(drop)?;
+
+    let silent = Layer::<Registry>::new()
+      .with_writer(|| ClosedWriter)
+      .log_internal_errors(false)
+      .with_subscriber(Registry::default());
+    with_default(silent, || tracing::info!("cannot be written"))?;
+    ensure_eq(
+      unreturned_count(Operation::Event),
+      after_reporting,
+      "a failed write is not returned when internal errors are not reported",
     )
     .map(drop)
     .map_err(TestError::from)
@@ -1859,7 +2060,7 @@ mod test {
     let subscriber = layer.with_subscriber(Registry::default());
     with_default(subscriber, || {
       tracing::info!("\u{1b}[31mred\u{1b}[0m");
-    });
+    })?;
 
     ensure_eq(
       String::from(original_writer.get_string().as_str()),
@@ -1896,7 +2097,7 @@ mod test {
     let subscriber = layer.with_subscriber(Registry::default());
     with_default(subscriber, || {
       tracing::info!(answer = 42, "mapped");
-    });
+    })?;
 
     ensure_eq(
       String::from(original_writer.get_string().as_str()),
@@ -1995,7 +2196,7 @@ mod test {
         )?;
       };
       Ok(())
-    })?;
+    })??;
     let actual = sanitize_timings(&make_writer.get_string())?;
     let expected = "fake time span1{x=42}: tracing_subscriber::fmt::fmt_layer::test: enter\nfake time span1{x=42}: \
                     tracing_subscriber::fmt::fmt_layer::test: exit\nfake time span3{x=42}: tracing_subscriber::fmt::fmt_layer::test: \
