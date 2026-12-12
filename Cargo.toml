@@ -18,7 +18,6 @@ members = [
     "tracing-appender",
     "tracing-journald",
     "examples",
-    "stask",
 ]
 
 [workspace.package]
@@ -44,32 +43,32 @@ publish = false
 [workspace.dependencies]
 # Internal crates (path dependencies), pinned to each crate's current version so
 # every member inherits a single, consistent version requirement.
-tracing = { version = "0.4.0", path = "tracing", default-features = false }
-tracing-appender = { version = "0.4.0", path = "tracing-appender" }
-tracing-attributes = { version = "0.4.0", path = "tracing-attributes" }
-tracing-attributes-internal = { version = "0.4.0", path = "tracing-attributes-internal" }
-tracing-core = { version = "0.4.0",  path = "tracing-core", default-features = false }
-tracing-error = { version = "0.4.0", path = "tracing-error" }
-tracing-flame = { version = "0.4.0", path = "tracing-flame" }
-tracing-futures = { version = "0.4.0", path = "tracing-futures", default-features = false }
-tracing-journald = { version = "0.4.0", path = "tracing-journald" }
-tracing-log = { version = "0.4.0", path = "tracing-log", default-features = false }
-tracing-mock = { version = "0.4.0", path = "tracing-mock" }
-tracing-serde = { version = "0.4.0", path = "tracing-serde" }
-tracing-subscriber = { version = "0.4.0", path = "tracing-subscriber", default-features = false }
-tracing-test = { version = "0.4.0", path = "tracing-test" }
-tracing-tower = { version = "0.4.0", path = "tracing-tower" }
+tracing = { version = "0.4.0", registry = "strict", path = "tracing", default-features = false }
+tracing-appender = { version = "0.4.0", registry = "strict", path = "tracing-appender" }
+tracing-attributes = { version = "0.4.0", registry = "strict", path = "tracing-attributes" }
+tracing-attributes-internal = { version = "=0.4.0", registry = "strict", path = "tracing-attributes-internal" }
+tracing-core = { version = "0.4.0", registry = "strict", path = "tracing-core", default-features = false }
+tracing-error = { version = "0.4.0", registry = "strict", path = "tracing-error" }
+tracing-flame = { version = "0.4.0", registry = "strict", path = "tracing-flame" }
+tracing-futures = { version = "0.4.0", registry = "strict", path = "tracing-futures", default-features = false }
+tracing-journald = { version = "0.4.0", registry = "strict", path = "tracing-journald" }
+tracing-log = { version = "0.4.0", registry = "strict", path = "tracing-log", default-features = false }
+tracing-mock = { version = "=0.4.0", registry = "strict", path = "tracing-mock" }
+tracing-serde = { version = "0.4.0", registry = "strict", path = "tracing-serde" }
+tracing-subscriber = { version = "0.4.0", registry = "strict", path = "tracing-subscriber", default-features = false }
+tracing-test = { path = "tracing-test" }
+tracing-tower = { version = "0.4.0", registry = "strict", path = "tracing-tower" }
 
 # External crates. Where an entry sets `default-features = false`, members that
 # need the crate's default features opt back in with `default-features = true`
 # (Cargo features are additive: a member cannot turn defaults *off* once a
 # sibling has them on, so the workspace owns the "off" baseline).
-ahash = { version = "0.8.16" }
+ahash = { version = "0.8.17" }
 ansi-to-tui = { version = "9.0.0" }
 argh = { version = "0.1.19" }
 async-trait = { version = "0.1.92" }
 bytes = { version = "1" }
-chrono = { version = "0.5.0", default-features = false, features = ["clock", "std"], path = "../strict-chrono"}
+chrono = { version = "0.5.0", registry = "strict", default-features = false, features = ["clock", "std"] }
 criterion = { version = "0.8.2", default-features = false }
 crossbeam-channel = { version = "0.5.17" }
 crossterm = { version = "0.29.0" }
@@ -78,7 +77,7 @@ futures-task = { version = "0.3.34" }
 http = { version = "1.6.0" }
 humantime = { version = "2.4.0" }
 hyper = { version = "1.13.1", features = ["full"] }
-hyper-util = { version = "0.1.21", features = ["tokio", "server-auto", "client-legacy", "service", "http1", "http2"] }
+hyper-util = { version = "0.1.22", features = ["tokio", "server-auto", "client-legacy", "service", "http1", "http2"] }
 http-body-util = "0.1.5"
 log = { version = "0.4.35" }
 lru = { version = "0.19.2" }
@@ -86,7 +85,7 @@ matchers = { version = "0.2.0" }
 nu-ansi-term = { version = "0.50.3" }
 pin-project-lite = { version = "0.2.19" }
 quote = { version = "1.0.47" }
-rand = { version = "0.10.4" }
+rand = { version = "0.10.5" }
 ratatui = { version = "0.30.2" }
 ratatui-textarea = "0.9.5"
 regex = { version = "1", default-features = false, features = ["std"] }
@@ -102,7 +101,7 @@ syn = { version = "3", features = ["full", "parsing", "printing", "visit-mut", "
 tempfile = { version = "3" }
 thread_local = { version = "1.1.10" }
 time = { version = "0.3.55", default-features = false }
-tokio = { version = "1.54.1" }
+tokio = { version = "1.54.2" }
 tokio-stream = { version = "0.1.19" }
 tokio-test = { version = "0.4.6" }
 tower = { version = "0.5.3", features = ["full"] }
@@ -112,77 +111,23 @@ tower-service = { version = "0.3.3" }
 valuable = { version = "0.1.1", default-features = false }
 valuable_crate = { package = "valuable", version = "0.1.1", default-features = false }
 valuable-serde = { version = "0.1.1", default-features = false }
-wasm-bindgen-test = { version = "0.3.80", path = "../wasm-bindgen/crates/test" }
-template-core = { version = "0.6.0", path = "../template-rs/crates/template-core"}
-template-stask = { version = "0.6.0", path = "../template-rs/crates/template-stask"}
-strict-test-support = { version = "0.2.0", path = "../strict-standard-rs/crates/strict-test-support"}
-trybuild = { version = "1.0.126", path = "../strict-trybuild"}
-proc-macro2 = { version = "1", features = ["span-locations"], path = "../strict-proc-macro" }
+wasm-bindgen-test = { version = "0.3.81", registry = "strict" }
+strict-test-support = { version = "0.2.0", registry = "strict" }
+trybuild = { version = "1.0.128", registry = "strict" }
+proc-macro2 = { version = "1", features = ["span-locations"] }
 serde = { version = "1", features = ["derive"] }
-thiserror = { version = "2.1.0", path = "../strict-thiserror"}
+thiserror = { version = "2.1.0", registry = "strict" }
 serde_json = "1"
-parking_lot = { path = "../parking_lot", version = "0.13.0" }
+parking_lot = { version = "0.13.1", registry = "strict" }
 
 [patch.crates-io]
-bpaf = { path = "../strict-bpaf" }
-tracing = { path = "./tracing" }
-tracing-core = { path = "./tracing-core" }
-tracing-attributes = { path = "./tracing-attributes" }
-tracing-attributes-internal = { path = "./tracing-attributes-internal" }
-tracing-error = { path = "./tracing-error" }
-tracing-flame = { path = "./tracing-flame" }
-tracing-futures = { path = "./tracing-futures" }
-tracing-tower = { path = "./tracing-tower" }
-tracing-log = { path = "./tracing-log" }
-tracing-macros = { path = "./tracing-macros" }
-tracing-mock = { path = "./tracing-mock" }
-tracing-subscriber = { path = "./tracing-subscriber" }
-tracing-serde = { path = "./tracing-serde" }
-tracing-test = { path = "./tracing-test" }
-tracing-appender = { path = "./tracing-appender" }
-tracing-journald = { path = "./tracing-journald" }
-tracing-examples = { path = "./examples" }
-thiserror = {   version = "2.1.0", path = "../strict-thiserror" }
-trybuild = {   version = "1.0.126", path = "../strict-trybuild" }
-proc-macro2 = { version = "1.0.107", path = "../strict-proc-macro"}
-chrono = { version = "0.5.0", path = "../strict-chrono"}
-js-sys = { version = "0.3.107", path = "../wasm-bindgen/crates/js-sys"}
-wasm-bindgen = { version = "0.2.130", path = "../wasm-bindgen"}
-wasm-bindgen-test = { version = "0.3.80", path = "../wasm-bindgen/crates/test"}
-"lock_api" = {  version = "0.5.0", path = "../parking_lot/lock_api" }
-"logos" = {  version = "0.17.0", path = "../strict-logos" }
-"logos-codegen" = {  version = "0.17.0", path = "../strict-logos/logos-codegen" }
-"logos-derive" = {  version = "0.17.0", path = "../strict-logos/logos-derive" }
-"parking_lot" = {  version = "0.13.0", path = "../parking_lot" }
-"parking_lot_core" = {  version = "0.10.0", path = "../parking_lot/core" }
-"rowan" = {  version = "0.17.0", path = "../strict-rowan" }
-"taplo" = {  version = "0.16.0", path = "../strict-taplo/crates/taplo" }
-"thiserror-impl" = {  version = "2.1.0", path = "../strict-thiserror/impl" }
-"wasm-bindgen-futures" = {  version = "0.4.80", path = "../wasm-bindgen/crates/futures" }
-"wasm-bindgen-macro" = {  version = "0.2.130", path = "../wasm-bindgen/crates/macro" }
-"wasm-bindgen-macro-support" = {  version = "0.2.130", path = "../wasm-bindgen/crates/macro-support" }
-"wasm-bindgen-shared" = {  version = "0.2.130", path = "../wasm-bindgen/crates/shared" }
-"wasm-bindgen-test-macro" = {  version = "0.3.80", path = "../wasm-bindgen/crates/test-macro" }
-"wasm-bindgen-test-shared" = {  version = "0.2.130", path = "../wasm-bindgen/crates/test-shared" }
-
-[patch."https://github.com/strict-rs/strict-tracing.git"]
-tracing = { path = "tracing" }
-tracing-appender = { path = "tracing-appender" }
-tracing-attributes = { path = "tracing-attributes" }
-tracing-attributes-internal = { path = "tracing-attributes-internal" }
-tracing-core = { path = "tracing-core" }
-tracing-error = { path = "tracing-error" }
-tracing-examples = { path = "examples" }
-tracing-flame = { path = "tracing-flame" }
-tracing-futures = { path = "tracing-futures" }
-tracing-journald = { path = "tracing-journald" }
-tracing-log = { path = "tracing-log" }
-tracing-macros = { path = "tracing-macros" }
-tracing-mock = { path = "tracing-mock" }
-tracing-serde = { path = "tracing-serde" }
-tracing-subscriber = { path = "tracing-subscriber" }
-tracing-test = { path = "tracing-test" }
-tracing-tower = { path = "tracing-tower" }
+proc-macro2 = { version = "=1.0.108", registry = "strict" }
+quote = { version = "=1.0.48", registry = "strict" }
+syn = { version = "=3.0.11", registry = "strict" }
+thiserror = { version = "=2.1.0", registry = "strict" }
+js-sys = { version = "=0.3.108", registry = "strict" }
+wasm-bindgen = { version = "=0.2.131", registry = "strict" }
+"wasm-bindgen-futures" = { version = "=0.4.81", registry = "strict" }
 
 # ─── Release profile: small, fast, abort-on-panic ──────────────────────────
 [profile.release]

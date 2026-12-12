@@ -20,7 +20,7 @@ keywords = ["logging", "tracing", "macro", "instrument", "log"]
 license.workspace = true
 edition = { workspace = true }
 rust-version = { workspace = true }
-publish = false
+publish = ["strict"]
 
 [dependencies]
 proc-macro2 = { workspace = true }

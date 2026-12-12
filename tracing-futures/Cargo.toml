@@ -1,5 +1,6 @@
 [package]
 name = "tracing-futures"
+publish = ["strict"]
 version.workspace = true
 authors = ["Eliza Weisman <eliza@buoyant.io>", "Tokio Contributors <team@tokio.rs>"]
 edition = { workspace = true }

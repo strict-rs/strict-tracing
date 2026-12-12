@@ -1,5 +1,6 @@
 [package]
 name = "tracing-core"
+publish = ["strict"]
 # When releasing to crates.io:
 # - Remove path dependencies
 # - Update html_root_url.

@@ -1,5 +1,6 @@
 [package]
 name = "tracing-log"
+publish = ["strict"]
 version.workspace = true
 authors = ["Tokio Contributors <team@tokio.rs>"]
 edition = { workspace = true }

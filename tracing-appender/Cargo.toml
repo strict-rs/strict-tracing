@@ -1,5 +1,6 @@
 [package]
 name = "tracing-appender"
+publish = ["strict"]
 version.workspace = true
 authors = [
     "Zeki Sherif <zekshi@amazon.com>",

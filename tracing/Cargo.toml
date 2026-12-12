@@ -1,5 +1,6 @@
 [package]
 name = "tracing"
+publish = ["strict"]
 # When releasing to crates.io:
 # - Remove path dependencies
 # - Update doc url in README.md.
