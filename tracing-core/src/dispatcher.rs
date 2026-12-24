@@ -905,6 +905,7 @@ mod test {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
+    #[cfg(feature = "std")]
     use crate::{
         callsite::Callsite,
         metadata::{Kind, Level, Metadata},
@@ -923,8 +924,11 @@ mod test {
         assert!(dispatcher.downcast_ref::<NoSubscriber>().is_some());
     }
 
+    #[cfg(feature = "std")]
     struct TestCallsite;
+    #[cfg(feature = "std")]
     static TEST_CALLSITE: TestCallsite = TestCallsite;
+    #[cfg(feature = "std")]
     static TEST_META: Metadata<'static> = metadata! {
         name: "test",
         target: module_path!(),
@@ -934,6 +938,7 @@ mod test {
         kind: Kind::EVENT
     };
 
+    #[cfg(feature = "std")]
     impl Callsite for TestCallsite {
         fn set_interest(&self, _: Interest) {}
         fn metadata(&self) -> &Metadata<'_> {

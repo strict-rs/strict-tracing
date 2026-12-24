@@ -1,6 +1,8 @@
 [package]
 name = "tracing-journald"
-version = "0.3.2"
+version = "0.3.3"
+publish.workspace = true
+include.workspace = true
 authors = ["Benjamin Saunders <ben.e.saunders@gmail.com>"]
 edition.workspace = true
 license.workspace = true

@@ -77,6 +77,33 @@ fn event_with_message() {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
+fn event_borrows_temporary_paths_through_dispatch() {
+    let (subscriber, handle) = subscriber::mock()
+        .event(
+            expect::event().with_fields(
+                expect::field("path")
+                    .with_value(&display("data"))
+                    .and(expect::msg(format_args!("reading data")))
+                    .only(),
+            ),
+        )
+        .only()
+        .run_with_handle();
+
+    let calls = std::cell::Cell::new(0);
+    let path = || {
+        calls.set(calls.get() + 1);
+        std::path::PathBuf::from("data")
+    };
+    with_default(subscriber, || {
+        info!(path = %path().display(), "reading {}", path().display());
+    });
+    handle.assert_finished();
+    assert_eq!(calls.get(), 2);
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
 fn message_without_delims() {
     let (subscriber, handle) = subscriber::mock()
         .event(

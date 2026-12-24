@@ -32,6 +32,7 @@ fn temporary_str_ref() -> &'static str {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn temporary_field_expressions_live_for_macro_dispatch() {
+    info!("reading {}", ::std::path::PathBuf::from("input").display());
     event!(
         Level::INFO,
         plain = temporary_string(),
@@ -63,6 +64,8 @@ fn temporary_field_expressions_live_for_macro_dispatch() {
     );
 
     let retained = ::std::string::String::from("retained");
+    let borrowed = info_span!("borrowed", path = %::std::path::PathBuf::from("input").display());
+    record_all!(borrowed, path = %::std::path::PathBuf::from("updated").display());
     event!(Level::INFO, retained = retained, ?retained);
     let _still_available = &retained;
 }

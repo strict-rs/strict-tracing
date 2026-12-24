@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`tracing-tower` instruments `tower` services with per-request and per-service spans. **Experimental and unreleased** — version `0.1.0`, never published to crates.io, no test suite, and `lib.rs` still has `missing_docs` disabled with a `TODO`. Treat its API as unstable. Workspace-wide build/test/feature/commit conventions live in the root `AGENTS.md`.
+`tracing-tower` instruments `tower` services with per-request and per-service spans. The crate is experimental and has no dedicated test suite. Treat its API as unstable. Workspace-wide build/test/feature/commit conventions live in the root `AGENTS.md`.
 
 ## Architecture
 

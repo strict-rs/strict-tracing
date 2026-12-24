@@ -51,11 +51,11 @@ impl LogTracer {
     ///
     /// For example:
     /// ```rust
-    /// # use std::error::Error;
+    /// # use log::SetLoggerError;
     /// use tracing_log::LogTracer;
     /// use log;
     ///
-    /// # fn main() -> Result<(), Box<Error>> {
+    /// # fn main() -> Result<(), SetLoggerError> {
     /// LogTracer::builder()
     ///     .ignore_crate("foo") // suppose the `foo` crate is using `tracing`'s log feature
     ///     .with_max_level(log::LevelFilter::Info)
@@ -78,11 +78,11 @@ impl LogTracer {
     /// Logger setup without the initialization methods can be done with:
     ///
     /// ```rust
-    /// # use std::error::Error;
+    /// # use log::SetLoggerError;
     /// use tracing_log::LogTracer;
     /// use log;
     ///
-    /// # fn main() -> Result<(), Box<Error>> {
+    /// # fn main() -> Result<(), SetLoggerError> {
     /// let logger = LogTracer::new();
     /// log::set_boxed_logger(Box::new(logger))?;
     /// log::set_max_level(log::LevelFilter::Trace);
@@ -121,11 +121,11 @@ impl LogTracer {
     /// Setting a global logger can only be done once.
     ///
     /// ```rust
-    /// # use std::error::Error;
+    /// # use log::SetLoggerError;
     /// use tracing_log::LogTracer;
     /// use log;
     ///
-    /// # fn main() -> Result<(), Box<Error>> {
+    /// # fn main() -> Result<(), SetLoggerError> {
     /// LogTracer::init()?;
     ///
     /// // will be available for Subscribers as a tracing Event

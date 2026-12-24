@@ -543,7 +543,7 @@ pub struct TestWriter {
 /// }
 /// ```
 ///
-/// [`Subscriber`]: tracing::Subscriber
+/// [`Subscriber`]: tracing_core::Subscriber
 /// [`io::Write`]: std::io::Write
 pub struct BoxMakeWriter {
     inner: Box<dyn for<'a> MakeWriter<'a, Writer = Box<dyn Write + 'a>> + Send + Sync>,

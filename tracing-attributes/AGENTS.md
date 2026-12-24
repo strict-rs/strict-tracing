@@ -19,7 +19,7 @@ Non-obvious: unrecognized `#[instrument]` args are not hard errors. `InstrumentA
 ## Testing & benches
 
 - Behavioral tests live in `tests/` and assert exact span/event/field output via `tracing-mock` (workspace dev-dep), with `tracing-test` supplying `PollN`/`block_on_future` for the async cases: `async_fn`, `err`, `ret`, `fields`, `levels`, `parents`, `follows_from`, `names`, `targets`, `destructuring`, `dead_code`, `instrument`. Run one with plain cargo: `cargo test -p tracing-attributes --test instrument`.
-- UI / compile-fail tests: `tests/ui.rs` drives `trybuild` over `tests/ui/pass/*.rs` and `tests/ui/fail/*.rs` (current fail fixtures: `async_instrument`, `const_instrument`, `unused_instrumented_fn`; pass: `type_shadowing`). Both test fns are gated `#[rustversion::stable]`, so they are skipped on beta/nightly — `.stderr` fixtures are stable-pinned by design. Editing any `tests/ui/**/*.stderr` requires the forked `strict-trybuild` git dep to resolve (see root `AGENTS.md`).
+- Run `tests/ui.rs` on stable. Keep the passing and failing globs under one registration owner and compare every compile failure with its own `.stderr` fixture.
 - No benches in this crate.
 
 ## Gotchas

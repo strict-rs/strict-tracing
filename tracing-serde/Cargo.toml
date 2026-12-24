@@ -1,6 +1,8 @@
 [package]
 name = "tracing-serde"
-version = "0.2.0"
+version = "0.2.2"
+publish.workspace = true
+include.workspace = true
 authors = ["Tokio Contributors <team@tokio.rs>"]
 license.workspace = true
 edition.workspace = true

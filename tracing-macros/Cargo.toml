@@ -1,6 +1,8 @@
 [package]
 name = "tracing-macros"
-version = "0.1.0"
+version = "0.1.1"
+publish.workspace = true
+include.workspace = true
 authors = ["Eliza Weisman <eliza@buoyant.io>"]
 edition.workspace = true
 repository.workspace = true

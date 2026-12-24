@@ -1,11 +1,10 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use tracing::span::{Attributes, Record};
 use tracing::{
-    debug, error, info, instrument, span, trace, warn, Subscriber, Event, Id, Level, Metadata,
+    Event, Id, Level, Metadata, Subscriber, debug, error, info, instrument, span, trace, warn,
 };
-use tracing_core::span::Current;
+use tracing_core::span::{Attributes, Record};
 use tracing_test::block_on_future;
 
 struct State {
@@ -46,6 +45,27 @@ impl Subscriber for TestSubscriber {
 fn last(state: &State, expected: Option<Level>) {
     let lvl = state.last_level.lock().unwrap().take();
     assert_eq!(lvl, expected);
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn exported_level_enabled_observes_the_static_threshold() {
+    let state = Arc::new(State {
+        last_level: Mutex::new(None),
+    });
+    tracing::subscriber::with_default(TestSubscriber(state), || {
+        let mut evaluations = 0;
+        assert!(tracing::level_enabled!({
+            evaluations += 1;
+            Level::INFO
+        }));
+        assert_eq!(evaluations, 1);
+        assert_eq!(
+            tracing::level_enabled!(Level::DEBUG),
+            EXPECTED_DEBUG.is_some()
+        );
+        assert!(!tracing::level_enabled!(Level::TRACE));
+    });
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

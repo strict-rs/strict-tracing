@@ -1,6 +1,8 @@
 [package]
 name = "tracing-flame"
-version = "0.2.0"
+version = "0.2.1"
+publish.workspace = true
+include.workspace = true
 authors = [
     "Jane Lusby <jlusby@yaah.dev>",
     "Tokio Contributors <team@tokio.rs>"
@@ -33,3 +35,6 @@ once_cell = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,4 +1,4 @@
-use tracing::{event, span, Level};
+use tracing::{Level, event, span};
 
 /// Test that spans and events only use their argument once. See #196 and #1739.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

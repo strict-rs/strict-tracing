@@ -14,7 +14,9 @@ impl Subscriber for TestSubscriberA {
     fn enter(&self, _: &span::Id) {}
     fn exit(&self, _: &span::Id) {}
 }
+#[cfg(feature = "std")]
 pub struct TestSubscriberB;
+#[cfg(feature = "std")]
 impl Subscriber for TestSubscriberB {
     fn enabled(&self, _: &Metadata<'_>) -> bool {
         true

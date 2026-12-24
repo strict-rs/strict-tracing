@@ -22,6 +22,8 @@ use nu_ansi_term::{Color, Style};
 /// multi-line output format. Each individual event may output multiple lines of
 /// text.
 ///
+/// [`Json`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/format/struct.Json.html
+///
 /// # Example Output
 ///
 /// <pre><font color="#4E9A06"><b>:;</b></font> <font color="#4E9A06">cargo</font> run --example fmt-pretty
