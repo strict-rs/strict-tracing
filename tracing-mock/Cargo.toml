@@ -1,6 +1,8 @@
 [package]
 name = "tracing-mock"
-version = "0.1.0-beta.3"
+version = "0.1.1-beta.1"
+publish.workspace = true
+include.workspace = true
 authors = [
     "Eliza Weisman <eliza@buoyant.io>",
     "Hayden Stainsby <hds@caffeineconcepts.com>",

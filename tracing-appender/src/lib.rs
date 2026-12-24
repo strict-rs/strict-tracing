@@ -7,7 +7,7 @@
 //! a dedicated logging thread. It also provides a [`RollingFileAppender`] that can
 //! be used with _or_ without the non-blocking writer.
 //!
-//! *Compiler support: [requires `rustc` 1.96+][msrv]*
+//! *Compiler support: [requires `rustc` 1.100+][msrv]*
 //!
 //! [msrv]: #supported-rust-versions
 //! [`RollingFileAppender`]: rolling::RollingFileAppender
@@ -124,7 +124,7 @@
 //! ## Supported Rust Versions
 //!
 //! `tracing-appender` is built against the latest stable release. The minimum supported
-//! version is 1.96. The current `tracing-appender` version is not guaranteed to build on
+//! version is 1.100. The current `tracing-appender` version is not guaranteed to build on
 //! Rust versions earlier than the minimum supported version.
 //!
 //! Tracing follows the same compiler support policies as the rest of the Tokio
@@ -150,7 +150,6 @@
     dead_code,
     improper_ctypes,
     non_shorthand_field_patterns,
-    no_mangle_generic_items,
     overflowing_literals,
     path_statements,
     patterns_in_fns_without_body,

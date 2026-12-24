@@ -134,6 +134,14 @@ impl RollingFileAppender {
     ///
     /// Additional parameters can be configured using [`RollingFileAppender::builder`].
     ///
+    /// # Panics
+    ///
+    /// Panics if the appender cannot be initialized, for example, if the log
+    /// directory or the log file cannot be created, or if `filename_prefix` is not
+    /// valid UTF-8. To handle these errors instead, use
+    /// [`RollingFileAppender::builder`], whose [`Builder::build`] method returns a
+    /// `Result`.
+    ///
     /// # Examples
     ///
     /// ```rust
@@ -282,6 +290,14 @@ impl fmt::Debug for RollingFileAppender {
 /// `file_name_prefix` specifies the _prefix_ of the log file. `RollingFileAppender`
 /// adds the current date, hour, and minute to the log file in UTC.
 ///
+/// # Panics
+///
+/// Panics if the appender cannot be initialized, for example, if the log
+/// directory or the log file cannot be created, or if `file_name_prefix` is not
+/// valid UTF-8. To handle these errors instead, use
+/// [`RollingFileAppender::builder`], whose [`Builder::build`] method returns a
+/// `Result`.
+///
 /// # Examples
 ///
 /// ``` rust
@@ -316,6 +332,14 @@ pub fn minutely(
 /// The directory of the log file is specified with the `directory` argument.
 /// `file_name_prefix` specifies the _prefix_ of the log file. `RollingFileAppender`
 /// adds the current date and hour to the log file in UTC.
+///
+/// # Panics
+///
+/// Panics if the appender cannot be initialized, for example, if the log
+/// directory or the log file cannot be created, or if `file_name_prefix` is not
+/// valid UTF-8. To handle these errors instead, use
+/// [`RollingFileAppender::builder`], whose [`Builder::build`] method returns a
+/// `Result`.
 ///
 /// # Examples
 ///
@@ -353,6 +377,14 @@ pub fn hourly(
 /// arguments determine the location and file name's _prefix_ of the log file.
 /// `RollingFileAppender` automatically appends the current date in UTC.
 ///
+/// # Panics
+///
+/// Panics if the appender cannot be initialized, for example, if the log
+/// directory or the log file cannot be created, or if `file_name_prefix` is not
+/// valid UTF-8. To handle these errors instead, use
+/// [`RollingFileAppender::builder`], whose [`Builder::build`] method returns a
+/// `Result`.
+///
 /// # Examples
 ///
 /// ``` rust
@@ -389,6 +421,14 @@ pub fn daily(
 /// determine the location and file name's _prefix_ of the log file.
 /// `RollingFileAppender` automatically appends the current date in UTC.
 ///
+/// # Panics
+///
+/// Panics if the appender cannot be initialized, for example, if the log
+/// directory or the log file cannot be created, or if `file_name_prefix` is not
+/// valid UTF-8. To handle these errors instead, use
+/// [`RollingFileAppender::builder`], whose [`Builder::build`] method returns a
+/// `Result`.
+///
 /// # Examples
 ///
 /// ``` rust
@@ -422,6 +462,14 @@ pub fn weekly(
 ///
 /// The location of the log file will be specified the `directory` passed in.
 /// `file_name` specifies the complete name of the log file (no date or time is appended).
+///
+/// # Panics
+///
+/// Panics if the appender cannot be initialized, for example, if the log
+/// directory or the log file cannot be created, or if `file_name` is not
+/// valid UTF-8. To handle these errors instead, use
+/// [`RollingFileAppender::builder`], whose [`Builder::build`] method returns a
+/// `Result`.
 ///
 /// # Examples
 ///
@@ -711,7 +759,9 @@ impl Inner {
         let mut files = match files {
             Ok(files) => files,
             Err(error) => {
-                eprintln!("Error reading the log directory/files: {}", error);
+                if error.kind() != io::ErrorKind::NotFound {
+                    eprintln!("Error reading the log directory/files: {}", error);
+                }
                 return;
             }
         };
@@ -843,6 +893,9 @@ fn parse_date_from_filename(
 
 #[cfg(test)]
 mod test {
+    // To support MSRV 1.65, we can't update the `time` dependency, but newer versions of `time` deprecate the `parse` fn
+    #![allow(deprecated)]
+
     use super::*;
     use std::fs;
     use std::io::Write;
@@ -1418,5 +1471,22 @@ mod test {
         // Verify the symlink is functional
         let content = fs::read_to_string(&symlink_path).expect("failed to read through symlink");
         assert_eq!("test\n", content);
+    }
+
+    #[test]
+    fn test_prune_old_logs_nonexistent_directory() {
+        let tempdir = tempfile::tempdir().expect("failed to create tempdir");
+        let non_existent_dir = tempdir.path().join("logs_non_existent");
+
+        let appender = RollingFileAppender::builder()
+            .rotation(Rotation::DAILY)
+            .max_log_files(2)
+            .filename_suffix("log")
+            .build(&non_existent_dir);
+
+        assert!(
+            appender.is_ok(),
+            "creating appender with max_log_files in nonexistent dir should succeed"
+        );
     }
 }

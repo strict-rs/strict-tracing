@@ -111,7 +111,7 @@ where
     /// # let _ = layer.with_subscriber(tracing_subscriber::registry::Registry::default());
     /// ```
     /// [`FormatEvent`]: format::FormatEvent
-    /// [`Event`]: tracing::Event
+    /// [`Event`]: tracing_core::Event
     /// [`Writer`]: format::Writer
     pub fn event_format<E2>(self, e: E2) -> Layer<S, N, E2, W>
     where
@@ -258,7 +258,7 @@ impl<S, N, E, W> Layer<S, N, E, W> {
     /// `FmtSpan::ALL`, for example, using this method to change to `FmtSpan::NONE` will cause an
     /// exit event for currently entered events not to be formatted
     ///
-    /// [lifecycle]: mod@tracing::span#the-span-lifecycle
+    /// [lifecycle]: https://docs.rs/tracing/latest/tracing/span/index.html#the-span-lifecycle
     pub fn set_span_events(&mut self, kind: FmtSpan) {
         self.fmt_span = format::FmtSpanConfig {
             kind,
@@ -427,8 +427,8 @@ where
     ///
     /// [`timer`]: super::time::FormatTime
     /// [`time` module]: mod@super::time
-    /// [`UtcTime`]: super::time::UtcTime
-    /// [`LocalTime`]: super::time::LocalTime
+    /// [`UtcTime`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/time/struct.UtcTime.html
+    /// [`LocalTime`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/time/struct.LocalTime.html
     /// [`time` crate]: https://docs.rs/time/0.3
     pub fn with_timer<T2>(self, timer: T2) -> Layer<S, N, format::Format<L, T2>, W> {
         Layer {
@@ -559,13 +559,56 @@ where
     /// Sets whether or not the [name] of the current thread is displayed
     /// when formatting events.
     ///
+    /// To control whether or not the displayed thread names are padded with
+    /// extra whitespace for alignment, see the [`with_thread_names_padding`] method.
+    ///
     /// [name]: std::thread#naming-threads
+    /// [`with_thread_names_padding`]: Self::with_thread_names_padding
     pub fn with_thread_names(
         self,
         display_thread_names: bool,
     ) -> Layer<S, N, format::Format<L, T>, W> {
         Layer {
             fmt_event: self.fmt_event.with_thread_names(display_thread_names),
+            ..self
+        }
+    }
+
+    /// Sets whether or not the length of the [name] of the current thread is padded.
+    ///
+    /// If this is `true`, the formatter will track the length of the longest
+    /// thread name that has been displayed, and pad any shorter thread
+    /// names so that the thread name is always aligned with that many
+    /// characters. If this is `false`, no additional whitespace will be added
+    /// when displaying thread names.
+    ///
+    /// By default, thread names will be padded.
+    /// This setting only has an effect if [`with_thread_names`] is `true`.
+    ///
+    /// # Examples
+    ///
+    /// If this is `true`:
+    /// ```text
+    /// INFO main target: message
+    /// INFO actix-rt|system:0|arbiter:1 target: message
+    /// INFO main                        target: message
+    /// ```
+    ///
+    /// If this is `false`:
+    /// ```text
+    /// INFO main target: message
+    /// INFO actix-rt|system:0|arbiter:1 target: message
+    /// INFO main target: message
+    /// ```
+    ///
+    /// [name]: std::thread#naming-threads
+    /// [`with_thread_names`]: Self::with_thread_names
+    pub fn with_thread_names_padding(
+        self,
+        pad_thread_name: bool,
+    ) -> Layer<S, N, format::Format<L, T>, W> {
+        Layer {
+            fmt_event: self.fmt_event.with_thread_names_padding(pad_thread_name),
             ..self
         }
     }
@@ -1019,27 +1062,13 @@ where
             static BUF: RefCell<String> = const { RefCell::new(String::new()) };
         }
 
-        BUF.with(|buf| {
-            let borrow = buf.try_borrow_mut();
-            let mut a;
-            let mut b;
-            let mut buf = match borrow {
-                Ok(buf) => {
-                    a = buf;
-                    &mut *a
-                }
-                _ => {
-                    b = String::new();
-                    &mut b
-                }
-            };
-
-            let ctx = self.make_ctx(ctx, event);
+        let write_event = |buf: &mut String| {
+            let ctx = self.make_ctx(ctx.clone(), event);
             if self
                 .fmt_event
                 .format_event(
                     &ctx,
-                    format::Writer::new(&mut buf)
+                    format::Writer::new(buf)
                         .with_ansi(self.is_ansi)
                         .with_ansi_sanitization(self.ansi_sanitization),
                     event,
@@ -1064,7 +1093,20 @@ where
             }
 
             buf.clear();
-        });
+        };
+
+        let buf_destroyed = BUF
+            .try_with(|buf| match buf.try_borrow_mut() {
+                Ok(mut buf) => write_event(&mut buf),
+                // `BUF` is already borrowed by a re-entrant call.
+                Err(_) => write_event(&mut String::new()),
+            })
+            .is_err();
+        if buf_destroyed {
+            // This event comes from the destructor of another thread-local,
+            // which runs after `BUF` has been destroyed.
+            write_event(&mut String::new());
+        }
     }
 
     unsafe fn downcast_raw(&self, id: TypeId) -> Option<*const ()> {

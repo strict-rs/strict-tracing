@@ -86,7 +86,7 @@
 //! ```
 //!
 //! Alternatively, the [`valuable()`] function may be used to convert a type
-//! implementing [`Valuable`] into a `tracing` field value.
+//! implementing [`Valuable`][`valuable::Valuable`] into a `tracing` field value.
 //!
 //! When the `valuable` feature is enabled, the [`Visit`] trait will include an
 //! optional [`record_value`] method. `Visit` implementations that wish to
@@ -95,13 +95,14 @@
 //! be forwarded to the visitor's [`record_debug`] method.
 //!
 //! [`fmt::Debug`]: std::fmt::Debug
-//! [`fmt::Display`]: std::fmt::Debug
+//! [`fmt::Display`]: std::fmt::Display
+//! [`valuable()`]: https://docs.rs/tracing/latest/tracing/field/fn.valuable.html
 //! [`valuable`]: https://crates.io/crates/valuable
 //! [`valuable::Valuable`]: https://docs.rs/valuable/latest/valuable/trait.Valuable.html
 //! [`as_value`]: https://docs.rs/valuable/latest/valuable/trait.Valuable.html#tymethod.as_value
 //! [`valuable::Value`]: https://docs.rs/valuable/latest/valuable/enum.Value.html
 //! [`Subscriber`]: crate::Subscriber
-//! [`record_value`]: Visit::record_value
+//! [`record_value`]: https://docs.rs/tracing-core/latest/tracing_core/field/trait.Visit.html#method.record_value
 //! [`record_debug`]: Visit::record_debug
 //! [span]: mod@crate::span
 //! [`Event`]: crate::event::Event

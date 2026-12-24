@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`tracing-mock` is a test-only utility crate, used as a dev-dependency across the workspace to assert exactly which spans, events, and fields a piece of instrumented code emits, and in what order. It is currently unreleased (`0.1.0-beta.3`); pin an exact version when depending on it. Workspace-wide build/test/feature/commit conventions live in the root `AGENTS.md`.
+`tracing-mock` is a test-only utility crate, used as a dev-dependency across the workspace to assert exactly which spans, events, and fields a piece of instrumented code emits, and in what order. Keep in-repository test dependencies local and versionless. External consumers should select the required prerelease explicitly. Workspace-wide build/test/feature/commit conventions live in the root `AGENTS.md`.
 
 ## The expectation/assertion model
 

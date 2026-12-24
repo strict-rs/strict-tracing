@@ -1,6 +1,8 @@
 [package]
 name = "tracing-log"
-version = "0.2.0"
+version = "0.2.1"
+publish.workspace = true
+include.workspace = true
 authors = ["Tokio Contributors <team@tokio.rs>"]
 edition.workspace = true
 repository.workspace = true
@@ -32,7 +34,7 @@ ahash = { workspace = true, optional = true }
 
 [dev-dependencies]
 tracing = { workspace = true, default-features = true }
-tracing-subscriber = { workspace = true, default-features = true }
+tracing-subscriber = { path = "../tracing-subscriber" }
 criterion = { workspace = true }
 
 [badges]

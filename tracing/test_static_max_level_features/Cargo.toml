@@ -3,13 +3,19 @@
 #
 # DO NOT ADD THIS TO THE ROOT WORKSPACE.
 [workspace]
+resolver = "3"
+
+[patch.crates-io]
+proc-macro2 = { version = "1.0.111", registry = "cargo-upgrade" }
+quote = { version = "1.0.50", registry = "cargo-upgrade" }
+syn = { version = "3.0.13", registry = "cargo-upgrade" }
 
 [package]
 name = "test_static_max_level_features"
-version = "0.1.0"
+version = "0.1.1"
 publish = false
 edition = "2024"
-rust-version = "1.96"
+rust-version = "1.100"
 
 [dependencies]
 tracing-core = { path = "../../tracing-core" }
@@ -19,5 +25,5 @@ path = ".."
 features = ["max_level_debug", "release_max_level_info"]
 
 [dev-dependencies]
-tokio-test = "0.4.5"
+tokio-test = "0.4.6"
 tracing-test = { path = "../../tracing-test" }

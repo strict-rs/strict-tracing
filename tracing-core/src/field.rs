@@ -86,7 +86,7 @@
 //! ```
 //!
 //! Alternatively, the [`valuable()`] function may be used to convert a type
-//! implementing [`Valuable`] into a `tracing` field value.
+//! implementing [`Valuable`][`valuable::Valuable`] into a `tracing` field value.
 //!
 //! When the `valuable` feature is enabled, the [`Visit`] trait will include an
 //! optional [`record_value`] method. `Visit` implementations that wish to
@@ -95,9 +95,12 @@
 //! be forwarded to the visitor's [`record_debug`] method.
 //!
 //! [`valuable`]: https://crates.io/crates/valuable
-//! [`as_value`]: valuable::Valuable::as_value
+//! [`valuable::Valuable`]: https://docs.rs/valuable/latest/valuable/trait.Valuable.html
+//! [`valuable::Value`]: https://docs.rs/valuable/latest/valuable/enum.Value.html
+//! [`valuable()`]: https://docs.rs/tracing-core/latest/tracing_core/field/fn.valuable.html
+//! [`as_value`]: https://docs.rs/valuable/latest/valuable/trait.Valuable.html#tymethod.as_value
 //! [`Subscriber`]: crate::Subscriber
-//! [`record_value`]: Visit::record_value
+//! [`record_value`]: https://docs.rs/tracing-core/latest/tracing_core/field/trait.Visit.html#method.record_value
 //! [`record_debug`]: Visit::record_debug
 //!
 //! [span]: super::span
@@ -906,7 +909,7 @@ impl FieldSet {
     /// of those callsites are not equivalent.
     /// </pre></div>
     pub fn contains(&self, field: &Field) -> bool {
-        field.callsite() == self.callsite() && field.i <= self.len()
+        field.callsite() == self.callsite() && field.i < self.len()
     }
 
     /// Returns an iterator over the `Field`s in this `FieldSet`.
@@ -1166,8 +1169,7 @@ mod private {
 
 #[cfg(test)]
 mod test {
-    use alloc::{borrow::ToOwned, boxed::Box, string::String};
-    use std::format;
+    use alloc::string::String;
 
     use super::*;
     use crate::metadata::{Kind, Level, Metadata};
@@ -1240,6 +1242,21 @@ mod test {
         assert_eq!(bar.index(), 1);
         let baz = fields.field("baz").unwrap();
         assert_eq!(baz.index(), 2);
+    }
+
+    #[test]
+    fn field_set_does_not_contain_fields_of_a_larger_field_set() {
+        let fields = TEST_META_1.fields();
+        let subset = FieldSet {
+            names: &["foo", "bar"],
+            callsite: fields.callsite(),
+        };
+
+        assert!(subset.contains(&subset.field("foo").unwrap()));
+        assert!(subset.contains(&subset.field("bar").unwrap()));
+
+        // `baz` has index 2, which is exactly this set's length.
+        assert!(!subset.contains(&fields.field("baz").unwrap()));
     }
 
     #[test]
@@ -1328,12 +1345,14 @@ mod test {
             use core::fmt::Write;
             write!(&mut result, "{:?}", value).unwrap();
         });
-        assert_eq!(result, "123".to_owned());
+        assert_eq!(result, "123");
     }
 
     #[test]
     #[cfg(feature = "std")]
     fn record_error() {
+        use alloc::{boxed::Box, format};
+
         let fields = TEST_META_1.fields();
         let err: Box<dyn std::error::Error + Send + Sync + 'static> =
             std::io::Error::other("lol").into();
@@ -1367,6 +1386,6 @@ mod test {
             use core::fmt::Write;
             write!(&mut result, "{:?}", value).unwrap();
         });
-        assert_eq!(result, format!("{}", r#"[61 62 63]" "[c0 ff ee]"#));
+        assert_eq!(result, r#"[61 62 63]" "[c0 ff ee]"#);
     }
 }

@@ -5,7 +5,9 @@ name = "tracing-attributes"
 # - Update doc url in README.md.
 # - Update CHANGELOG.md.
 # - Create "tracing-attributes-0.1.x" git tag.
-version = "0.1.31"
+version = "0.1.33"
+publish.workspace = true
+include.workspace = true
 authors = [
     "Tokio Contributors <team@tokio.rs>",
     "Eliza Weisman <eliza@buoyant.io>",
@@ -35,16 +37,19 @@ proc-macro = true
 # This feature flag is no longer necessary.
 async-await = []
 
+# Enable experimental support for valuable crate
+valuable = []
+
 [dependencies]
 proc-macro2 = { workspace = true }
 syn = { workspace = true }
 quote = { workspace = true }
 
 [dev-dependencies]
-tracing = { workspace = true, default-features = true }
+tracing = { path = "../tracing", features = ["valuable"] }
 tracing-mock = { workspace = true }
 tokio-test = { workspace = true }
-tracing-subscriber = { workspace = true, default-features = true, features = ["env-filter"] }
+tracing-subscriber = { path = "../tracing-subscriber", features = ["env-filter"] }
 tracing-test = { workspace = true }
 async-trait = { workspace = true }
 trybuild = { workspace = true }
@@ -55,3 +60,11 @@ maintenance = { status = "experimental" }
 
 [lints]
 workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+# enable unstable features in the documentation
+rustdoc-args = ["--cfg", "docsrs", "--cfg", "tracing_unstable"]
+# it's necessary to _also_ pass `--cfg tracing_unstable` to rustc, or else
+# dependencies will not be enabled, and the docs build will fail.
+rustc-args = ["--cfg", "tracing_unstable"]

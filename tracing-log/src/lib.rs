@@ -14,7 +14,7 @@
 //! - [`LogTracer`], a [`log::Log`] implementation that consumes [`log::Record`]s
 //!   and outputs them as [`tracing::Event`].
 //!
-//! *Compiler support: [requires `rustc` 1.96+][msrv]*
+//! *Compiler support: [requires `rustc` 1.100+][msrv]*
 //!
 //! [msrv]: #supported-rust-versions
 //!
@@ -26,11 +26,11 @@
 //! logger by calling its [`init`] or [`init_with_filter`] methods.
 //!
 //! ```rust
-//! # use std::error::Error;
+//! # use log::SetLoggerError;
 //! use tracing_log::LogTracer;
 //! use log;
 //!
-//! # fn main() -> Result<(), Box<Error>> {
+//! # fn main() -> Result<(), SetLoggerError> {
 //! LogTracer::init()?;
 //!
 //! // will be available for Subscribers as a tracing Event
@@ -75,7 +75,7 @@
 //! ## Supported Rust Versions
 //!
 //! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.96. The current Tracing version is not guaranteed to build on
+//! version is 1.100. The current Tracing version is not guaranteed to build on
 //! Rust versions earlier than the minimum supported version.
 //!
 //! Tracing follows the same compiler support policies as the rest of the Tokio
@@ -93,7 +93,7 @@
 //! [`Subscriber`]: https://docs.rs/tracing/latest/tracing/trait.Subscriber.html
 //! [`tracing::Event`]: https://docs.rs/tracing/latest/tracing/struct.Event.html
 //! [flags]: https://docs.rs/tracing/latest/tracing/#crate-feature-flags
-//! [`Builder::with_interest_cache`]: log_tracer::Builder::with_interest_cache
+//! [`Builder::with_interest_cache`]: https://docs.rs/tracing-log/latest/tracing_log/log_tracer/struct.Builder.html#method.with_interest_cache
 #![doc(
     html_logo_url = "https://raw.githubusercontent.com/tokio-rs/tracing/main/assets/logo-type.png",
     html_favicon_url = "https://raw.githubusercontent.com/tokio-rs/tracing/main/assets/favicon.ico",
@@ -109,7 +109,6 @@
     dead_code,
     improper_ctypes,
     non_shorthand_field_patterns,
-    no_mangle_generic_items,
     overflowing_literals,
     path_statements,
     patterns_in_fns_without_body,

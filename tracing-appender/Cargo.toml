@@ -1,6 +1,8 @@
 [package]
 name = "tracing-appender"
-version = "0.2.5"
+version = "0.2.7"
+publish.workspace = true
+include.workspace = true
 authors = [
     "Zeki Sherif <zekshi@amazon.com>",
     "Tokio Contributors <team@tokio.rs>"
@@ -36,3 +38,6 @@ tempfile = { workspace = true }
 [[bench]]
 name = "bench"
 harness = false
+
+[lints]
+workspace = true

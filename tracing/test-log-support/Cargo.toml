@@ -1,12 +1,28 @@
 [workspace]
+resolver = "3"
+
+[patch.crates-io]
+proc-macro2 = { version = "1.0.111", registry = "cargo-upgrade" }
+quote = { version = "1.0.50", registry = "cargo-upgrade" }
+syn = { version = "3.0.13", registry = "cargo-upgrade" }
 
 [package]
 name = "test-log-support"
-version = "0.1.0"
+version = "0.1.1"
 publish = false
 edition = "2024"
-rust-version = "1.96"
+rust-version = "1.100"
+
+[features]
+default = ["log-always"]
+log-always = ["tracing/log-always"]
 
 [dependencies]
-tracing = { path = "..", features = ["log", "log-always"] }
 log = { version = "0.4.33", features = ["std"] }
+
+[dev-dependencies]
+tracing = { path = "..", features = ["log"] }
+
+[[test]]
+name = "log_with_trace"
+required-features = ["log-always"]

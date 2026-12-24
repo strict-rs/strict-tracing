@@ -6,7 +6,9 @@ name = "tracing-core"
 # - Update doc url in README.md.
 # - Update CHANGELOG.md.
 # - Create "tracing-core-0.1.x" git tag.
-version = "0.1.36"
+version = "0.1.38"
+publish.workspace = true
+include.workspace = true
 authors = ["Tokio Contributors <team@tokio.rs>"]
 license.workspace = true
 readme = "README.md"
@@ -49,3 +51,7 @@ rustc-args = ["--cfg", "tracing_unstable"]
 
 [lints]
 workspace = true
+
+[[test]]
+name = "missed_register_callsite"
+required-features = ["std"]

@@ -7,6 +7,7 @@ on:
   pull_request: {}
 
 env:
+  CARGO_REGISTRIES_CARGO_UPGRADE_TOKEN: ${{ secrets.CARGO_REGISTRIES_CARGO_UPGRADE_TOKEN }}
   # Disable incremental compilation.
   #
   # Incremental compilation is useful as part of an edit-build-test-edit cycle,
@@ -121,7 +122,7 @@ jobs:
       shell: bash
 
   check-msrv:
-    # Run `cargo check` on our minimum supported Rust version (1.65.0). This
+    # Run `cargo check` on our minimum supported Rust version (1.100.0). This
     # checks with minimal versions; maximal versions are checked above.
     name: "cargo check (+MSRV -Zminimal-versions)"
     needs: check
@@ -143,7 +144,7 @@ jobs:
         - tracing-tower
         - tracing
         toolchain:
-        - 1.65.0
+        - 1.100.0
         - stable
     steps:
     - uses: actions/checkout@v4
@@ -231,6 +232,29 @@ jobs:
     - name: Run doctests
       run: cargo test --doc --workspace
 
+  docs:
+    name: cargo doc build
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: install Rust nightly
+      uses: dtolnay/rust-toolchain@nightly
+    - name: Build docs with default features
+      env:
+        RUSTDOCFLAGS: --cfg docsrs
+      run: cargo doc --no-deps
+    - name: Build docs with all features
+      env:
+        RUSTDOCFLAGS: >-
+          -D warnings
+          --force-warn rustdoc::redundant-explicit-links
+          --force-warn renamed-and-removed-lints
+          --cfg docsrs
+          --cfg tracing_unstable
+        RUSTFLAGS: --cfg tracing_unstable
+      run: cargo doc --no-deps --all-features
+
   test-build-wasm:
     name: build tests (wasm)
     needs: check
@@ -289,8 +313,12 @@ jobs:
     - uses: dtolnay/rust-toolchain@stable
     - name: install cargo-nextest
       uses: taiki-e/install-action@nextest
-    - name: "Test log support"
+    - name: "Test log forwarding with a subscriber"
+      working-directory: "tracing/test-log-support"
       run: cargo test
+    - name: "Test log forwarding without log-always"
+      working-directory: "tracing/test-log-support"
+      run: cargo test --no-default-features
     - name: "Test static max level"
       run: cargo test
       working-directory: "tracing/test_static_max_level_features"
@@ -298,15 +326,17 @@ jobs:
       run: cargo test --release
       working-directory: "tracing/test_static_max_level_features"
     - name: "Test tracing-core no-std support"
-      run: cargo test --no-default-features
+      run: cargo test --no-default-features -p tracing-core
     - name: "Test tracing no-std support"
-      run: cargo test --no-default-features
+      run: cargo test --no-default-features -p tracing
+    - name: "Check no-std libraries without test dependencies"
+      run: cargo check --lib --no-default-features -p tracing-core -p tracing
       # this skips running doctests under the `--no-default-features` flag,
       # as rustdoc isn't aware of cargo's feature flags.
     - name: "Test tracing-subscriber with all features disabled"
-      run: cargo test --lib --tests --no-default-features
-    - name: "Fix chrono version to 0.4.41"
-      run: cargo update -p chrono --precise 0.4.41
+      run: cargo test --lib --tests --no-default-features -p tracing-subscriber
+    - name: "Test ANSI escaping with the minimum formatter features"
+      run: cargo test --no-default-features --features fmt -p tracing-subscriber --test ansi_escaping
     - name: "Test tracing-subscriber with all features enabled"
       run: cargo nextest run --profile ci --all-features -p tracing-subscriber
     - name: "Test tracing-subscriber docs with all features enabled"
@@ -326,5 +356,6 @@ jobs:
       - test-build-wasm
       - test-wasm
       - test-features-stable
+      - docs
     steps:
       - run: exit 0

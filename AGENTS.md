@@ -1,10 +1,8 @@
 # AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) and other coding agents when working with code in this repository.
-
 ## What this is
 
-`strict-tracing` is a hard fork of [`tokio-rs/tracing`](https://github.com/tokio-rs/tracing) — the `tracing` framework for structured, application-level diagnostics in Rust — maintained under the `strict-rs` org. It is a Cargo workspace of 15 published crates plus an `examples` member. The repo's `README.md` and `CONTRIBUTING.md` document the *upstream* project; this file records the conventions specific to this fork and supersedes them where they conflict.
+The `upgrade` branch of `strict-tracing` tracks [`tokio-rs/tracing`](https://github.com/tokio-rs/tracing). It has 14 publishable packages, a private `tracing-test` helper, and private examples. Preserve upstream-compatible APIs in the product crates. The root manifest owns the `cargo-upgrade` publication policy.
 
 ## Workspace architecture
 
@@ -69,11 +67,11 @@ Features are the trickiest part of editing this workspace — internalize these 
 
 ## Fork-specific conventions
 
-- **Edition 2024, `rust-version = "1.96"`, `resolver = "3"`** — declared once in the root `[workspace.package]` / `[workspace]` and inherited via `field.workspace = true`. The README's "1.65" and CI's `check-msrv` 1.65.0 matrix predate the migration (edition 2024 itself requires Rust ≥ 1.85); `Cargo.toml`'s `rust-version = 1.96` is authoritative.
+- Use Rust 2024, Rust `1.100` or later, and resolver `3`. The independent log and level fixtures own their compiler floors and source patches.
 - **Dependency versions are pinned centrally** in `[workspace.dependencies]` — both the internal path crates and external deps. Bump a version there, not in member manifests.
-- **UI / compile-fail tests use a forked `trybuild`** pulled as a git dependency (`ssh://git@github.com/strict-rs/strict-trybuild.git`, branch `strict`). Editing `tracing-attributes/tests/ui.rs` or any `*.stderr` fixture requires that git dep to resolve.
-- **Releases go through `bin/publish <crate> <version>`** (`-d`/`--dry-run` to verify only). It enforces the cargo-hack feature-powerset gate before publishing; see `CONTRIBUTING.md` for the path-dependency release ordering.
-- **Docs build is nightly + `--cfg docsrs`**: `RUSTDOCFLAGS="--cfg docsrs" cargo +nightly doc --no-deps` (Netlify additionally sets `--cfg tracing_unstable`).
+- Keep both UI globs on one stable `trybuild::TestCases` in the upgrade workspace. Independent test processes would overwrite the same generated project.
+- Preserve the feature-combination checks. Use `cargo publish --registry cargo-upgrade -p <crate>` for an authorized upgrade release. The upstream `bin/publish` script also pushes Git tags.
+- Build default documentation with `RUSTDOCFLAGS="--cfg docsrs" cargo +nightly doc --no-deps`. Also run `cargo +nightly doc --no-deps --all-features` with the full `RUSTFLAGS` and `RUSTDOCFLAGS` from the all-feature documentation step in `.github/workflows/CI.yml`. Keep links to optional APIs usable in both builds.
 
 ## Commit messages
 

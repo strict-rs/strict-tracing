@@ -163,6 +163,7 @@ pub(crate) fn configure(new_config: Option<InterestCacheConfig>) {
 pub(crate) fn try_cache(metadata: &Metadata<'_>, callback: impl FnOnce() -> bool) -> bool {
     STATE.with(|state| {
         let mut state = state.borrow_mut();
+        let state = &mut *state;
 
         // If the interest cache in core was rebuilt we need to reset the cache here too.
         let epoch = interest_cache_epoch();

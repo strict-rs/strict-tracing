@@ -1,6 +1,8 @@
 [package]
 name = "tracing-subscriber"
-version = "0.3.23"
+version = "0.3.25"
+publish.workspace = true
+include.workspace = true
 authors = [
     "Eliza Weisman <eliza@buoyant.io>",
     "David Barsky <me@davidbarsky.com>",
@@ -91,6 +93,10 @@ maintenance = { status = "experimental" }
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
+
+[[test]]
+name = "ansi_escaping"
+required-features = ["fmt"]
 
 [[bench]]
 name = "filter"
