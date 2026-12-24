@@ -1,3 +1,7 @@
+# 0.1.47
+
+- Keep temporary values alive through event, span, and `record_all!` dispatch. A borrowed expression such as `PathBuf::from("input").display()` can appear directly in a field or formatted message.
+
 # 0.1.45 (December 14, 2026)
 
 ### Added

@@ -2709,256 +2709,13 @@ macro_rules! level_enabled {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! valueset_all {
-    (@with $fields:expr, |$value_set:ident| $body:block, $($kvs:tt)+) => {{
+    // The match scrutinee keeps the values and anything they borrow alive through dispatch.
+    (@with $fields:expr, |$value_set:ident| $body:block, $($kvs:tt)*) => {{
         #[allow(unused_imports)]
         use $crate::field::{debug, display, Value};
-        $crate::valueset_all!(@with_out $fields, |$value_set| $body, { }, $($kvs)+)
-    }};
-    (@with $fields:expr, |$value_set:ident| $body:block,) => {{
-        let __tracing_values = [];
-        let __tracing_value_set = $fields.value_set_all(&__tracing_values);
-        let $value_set = &__tracing_value_set;
-        $body
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($val:expr),* $(,)* } $(,)*) => {{
-        let __tracing_values = [ $($val),* ];
-        let __tracing_value_set = $fields.value_set_all(&__tracing_values);
-        let $value_set = &__tracing_value_set;
-        $body
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $($k:ident).+ = ?$val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $($k:ident).+ = %$val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $($k:ident).+ = $val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $($k:ident).+, $($rest:tt)*) => {{
-        let __tracing_value = &$($k).+;
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, ?$($k:ident).+, $($rest:tt)*) => {{
-        let __tracing_value = &$($k).+;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, %$($k:ident).+, $($rest:tt)*) => {{
-        let __tracing_value = &$($k).+;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $($k:ident).+ = ?$val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $($k:ident).+ = %$val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $($k:ident).+ = $val:expr) => {{
-        let __tracing_value = &$val;
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $($k:ident).+) => {{
-        let __tracing_value = &$($k).+;
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, ?$($k:ident).+) => {{
-        let __tracing_value = &$($k).+;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, %$($k:ident).+) => {{
-        let __tracing_value = &$($k).+;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-        )
-    }};
-
-    // Handle literal names.
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $k:literal = ?$val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $k:literal = %$val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $k:literal = $val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $k:literal = ?$val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $k:literal = %$val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $k:literal = $val:expr) => {{
-        let __tracing_value = &$val;
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value) },
-        )
-    }};
-
-    // Handle constant names.
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, { $k:expr } = ?$val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, { $k:expr } = %$val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, { $k:expr } = $val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, { $k:expr } = ?$val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, { $k:expr } = %$val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, { $k:expr } = $val:expr) => {{
-        let __tracing_value = &$val;
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $($out,)* $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value) },
-        )
-    }};
-
-    // Remainder is unparsable, but exists --- must be format args!
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $($out:expr),* }, $($rest:tt)+) => {{
-        let __tracing_value = $crate::__macro_support::format_args!($($rest)+);
-        $crate::valueset_all!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value), $($out),* },
-        )
+        match &$fields.value_set_all($crate::valueset_all!(@ { }, $($kvs)*)) {
+            $value_set => $body
+        }
     }};
 
     // === base case ===
@@ -3078,35 +2835,35 @@ macro_rules! valueset_all {
     // Handle constant names
     (@ { $(,)* $($out:expr),* }, { $k:expr } = ?$val:expr, $($rest:tt)*) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$crate::field::debug(&$val) as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::field::debug(&$val) as &dyn $crate::field::Value)) },
             $($rest)*
         )
     };
     (@ { $(,)* $($out:expr),* }, { $k:expr } = %$val:expr, $($rest:tt)*) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$crate::field::display(&$val) as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::field::display(&$val) as &dyn $crate::field::Value)) },
             $($rest)*
         )
     };
     (@ { $(,)* $($out:expr),* }, { $k:expr } = $val:expr, $($rest:tt)*) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$val as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$val as &dyn $crate::field::Value)) },
             $($rest)*
         )
     };
     (@ { $(,)* $($out:expr),* }, { $k:expr } = ?$val:expr) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$crate::field::debug(&$val) as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::field::debug(&$val) as &dyn $crate::field::Value)) },
         )
     };
     (@ { $(,)* $($out:expr),* }, { $k:expr } = %$val:expr) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$crate::field::display(&$val) as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::field::display(&$val) as &dyn $crate::field::Value)) },
         )
     };
     (@ { $(,)* $($out:expr),* }, { $k:expr } = $val:expr) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$val as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$val as &dyn $crate::field::Value)) },
         )
     };
 
@@ -3138,354 +2895,23 @@ macro_rules! valueset_all {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! valueset {
-    (@with $fields:expr, |$value_set:ident| $body:block, $($kvs:tt)+) => {{
+    (@with $fields:expr, |$value_set:ident| $body:block, $($kvs:tt)*) => {{
         #[allow(unused_imports)]
         use $crate::field::{debug, display, Value};
-        $crate::valueset!(@with_out $fields, |$value_set| $body, { }, $($kvs)+)
-    }};
-    (@with $fields:expr, |$value_set:ident| $body:block,) => {{
-        let __tracing_values = [];
-        let __tracing_value_set = $fields.value_set(&__tracing_values);
-        let $value_set = &__tracing_value_set;
-        $body
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $val:expr)),* $(,)* } $(,)*) => {{
-        let __tracing_values = [ $(($field, $val),)* ];
-        let __tracing_value_set = $fields.value_set(&__tracing_values);
-        let $value_set = &__tracing_value_set;
-        $body
-    }};
-
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+ = ?$val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        let __tracing_field = $fields.field($crate::__tracing_stringify!($($k).+));
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+ = %$val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        let __tracing_field = $fields.field($crate::__tracing_stringify!($($k).+));
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+ = $val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_field = $fields.field($crate::__tracing_stringify!($($k).+));
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value)) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+, $($rest:tt)*) => {{
-        let __tracing_value = &$($k).+;
-        let __tracing_field = $fields.field($crate::__tracing_stringify!($($k).+));
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value)) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, ?$($k:ident).+, $($rest:tt)*) => {{
-        let __tracing_value = &$($k).+;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        let __tracing_field = $fields.field($crate::__tracing_stringify!($($k).+));
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, %$($k:ident).+, $($rest:tt)*) => {{
-        let __tracing_value = &$($k).+;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        let __tracing_field = $fields.field($crate::__tracing_stringify!($($k).+));
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+ = ?$val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        let __tracing_field = $fields.field($crate::__tracing_stringify!($($k).+));
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+ = %$val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        let __tracing_field = $fields.field($crate::__tracing_stringify!($($k).+));
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+ = $val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_field = $fields.field($crate::__tracing_stringify!($($k).+));
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value)) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+) => {{
-        let __tracing_value = &$($k).+;
-        let __tracing_field = $fields.field($crate::__tracing_stringify!($($k).+));
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value)) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, ?$($k:ident).+) => {{
-        let __tracing_value = &$($k).+;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        let __tracing_field = $fields.field($crate::__tracing_stringify!($($k).+));
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, %$($k:ident).+) => {{
-        let __tracing_value = &$($k).+;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        let __tracing_field = $fields.field($crate::__tracing_stringify!($($k).+));
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-        )
-    }};
-
-    // Handle literal names
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $k:literal = ?$val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        let __tracing_field = $fields.field($k);
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $k:literal = %$val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        let __tracing_field = $fields.field($k);
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $k:literal = $val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_field = $fields.field($k);
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value)) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $k:literal = ?$val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        let __tracing_field = $fields.field($k);
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $k:literal = %$val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        let __tracing_field = $fields.field($k);
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, $k:literal = $val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_field = $fields.field($k);
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value)) },
-        )
-    }};
-
-    // Handle constant names
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, { $k:expr } = ?$val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        let __tracing_field = $fields.field($k);
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, { $k:expr } = %$val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        let __tracing_field = $fields.field($k);
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, { $k:expr } = $val:expr, $($rest:tt)*) => {{
-        let __tracing_value = &$val;
-        let __tracing_field = $fields.field($k);
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value)) },
-            $($rest)*
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, { $k:expr } = ?$val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::debug(__tracing_value);
-        let __tracing_field = $fields.field($k);
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, { $k:expr } = %$val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_value = $crate::field::display(__tracing_value);
-        let __tracing_field = $fields.field($k);
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(&__tracing_value as &dyn $crate::field::Value)) },
-        )
-    }};
-    (@with_out $fields:expr, |$value_set:ident| $body:block, { $(,)* $(($field:expr, $out:expr)),* }, { $k:expr } = $val:expr) => {{
-        let __tracing_value = &$val;
-        let __tracing_field = $fields.field($k);
-        let __tracing_field = __tracing_field
-            .as_ref()
-            .unwrap_or(&$crate::__macro_support::FAKE_FIELD);
-        $crate::valueset!(
-            @with_out $fields,
-            |$value_set| $body,
-            { $(($field, $out),)* (__tracing_field, $crate::__macro_support::Option::Some(__tracing_value as &dyn $crate::field::Value)) },
-        )
+        match &$fields.value_set($crate::valueset!(@ $fields, { }, $($kvs)*)) {
+            $value_set => $body
+        }
     }};
 
     // === base case ===
-    (@ $fields:expr, { $(,)* $(($field:expr, $val:expr)),* $(,)* } $(,)*) => {{
+    (@ $fields:expr, { $(,)* $(($field:expr, $val:expr)),* $(,)* } $(,)*) => {
         &[
             $((
                 $fields.field($field).as_ref().unwrap_or(&$crate::__macro_support::FAKE_FIELD),
                 $crate::__macro_support::Option::Some(&$val as &dyn $crate::field::Value),
             ),)*
         ]
-    }};
+    };
 
     // === recursive case (more tts) ===
 
