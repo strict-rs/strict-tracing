@@ -160,9 +160,11 @@ pub(crate) fn configure(new_config: Option<InterestCacheConfig>) {
     INTEREST_CACHE_EPOCH.fetch_add(1, Ordering::SeqCst);
 }
 
-pub(crate) fn try_cache(metadata: &Metadata<'_>, callback: impl FnOnce() -> bool) -> bool {
-    STATE.with(|state| {
-        let mut state = state.borrow_mut();
+pub(crate) fn try_cache(metadata: &Metadata<'_>, mut callback: impl FnMut() -> bool) -> bool {
+    let cached = STATE.try_with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return callback();
+        };
         let state = &mut *state;
 
         // If the interest cache in core was rebuilt we need to reset the cache here too.
@@ -232,7 +234,10 @@ pub(crate) fn try_cache(metadata: &Metadata<'_>, callback: impl FnOnce() -> bool
         cache.put(key, target_hash | interest as u64);
 
         interest
-    })
+    });
+    // A destructor can log after this thread has dropped its cache. Ask the
+    // dispatcher directly, as on a reentrant lookup.
+    cached.unwrap_or_else(|_unavailable| callback())
 }
 
 #[cfg(test)]
@@ -342,6 +347,27 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    #[test]
+    fn reentrant_interest_does_not_replace_the_outer_decision() {
+        let _lock = lock_for_test();
+        configure(Some(InterestCacheConfig::default()));
+        let metadata = log::MetadataBuilder::new()
+            .level(Level::Debug)
+            .target("reentrant")
+            .build();
+
+        let mut nested = Vec::new();
+        let outer = try_cache(&metadata, || {
+            for enabled in [false, true] {
+                nested.push(try_cache(&metadata, || enabled));
+            }
+            false
+        });
+        assert_eq!(nested, [false, true]);
+        assert!(!outer);
+        assert!(!try_cache(&metadata, || true));
     }
 
     #[test]
