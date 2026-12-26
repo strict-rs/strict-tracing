@@ -110,7 +110,7 @@ wasm-bindgen-test = { version = "0.3.82", registry = "cargo-upgrade" }
 trybuild = { version = "1.0.128" }
 
 [patch.crates-io]
-chrono = { version = "0.4.48", registry = "cargo-upgrade" }
+chrono = { version = "0.4.49", registry = "cargo-upgrade" }
 js-sys = { version = "0.3.109", registry = "cargo-upgrade" }
 lock_api = { version = "0.5.3", registry = "cargo-upgrade" }
 parking_lot = { version = "0.13.4", registry = "cargo-upgrade" }
