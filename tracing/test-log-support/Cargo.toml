@@ -11,14 +11,16 @@ parking_lot = { version = "0.13.4", registry = "cargo-upgrade" }
 strict-test-support = { version = "0.5.4", registry = "cargo-strict" }
 
 [patch.crates-io]
+js-sys = { version = "0.3.109", registry = "cargo-upgrade" }
 proc-macro2 = { version = "1.0.112", registry = "cargo-upgrade" }
 quote = { version = "1.0.50", registry = "cargo-upgrade" }
 syn = { version = "3.0.13", registry = "cargo-upgrade" }
 thiserror = { version = "2.1.2", registry = "cargo-strict" }
+wasm-bindgen = { version = "0.2.132", registry = "cargo-upgrade" }
 
 [package]
 name = "test-log-support"
-version = "0.1.2"
+version = "0.1.3"
 publish = false
 edition.workspace = true
 rust-version.workspace = true
@@ -34,6 +36,9 @@ strict-test-support.workspace = true
 
 [dev-dependencies]
 tracing = { path = "..", features = ["log"] }
+tracing-log = { path = "../../tracing-log", features = ["interest-cache"] }
+tracing-subscriber = { path = "../../tracing-subscriber", default-features = false, features = ["env-filter", "fmt", "tracing-log"] }
+tracing-test = { path = "../../tracing-test" }
 thiserror.workspace = true
 
 [[test]]
