@@ -11,7 +11,7 @@ parking_lot = { version = "0.13.4", registry = "cargo-upgrade" }
 strict-test-support = { version = "0.5.4", registry = "cargo-strict" }
 
 [patch.crates-io]
-proc-macro2 = { version = "1.0.111", registry = "cargo-upgrade" }
+proc-macro2 = { version = "1.0.112", registry = "cargo-upgrade" }
 quote = { version = "1.0.50", registry = "cargo-upgrade" }
 syn = { version = "3.0.13", registry = "cargo-upgrade" }
 thiserror = { version = "2.1.2", registry = "cargo-strict" }

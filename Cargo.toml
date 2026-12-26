@@ -126,7 +126,7 @@ parking_lot = { version = "0.13.4", registry = "cargo-upgrade" }
 parking_lot_core = { version = "0.10.3", registry = "cargo-upgrade" }
 tracing = { path = "tracing" }
 tracing-core = { path = "tracing-core" }
-proc-macro2 = { version = "1.0.111", registry = "cargo-upgrade" }
+proc-macro2 = { version = "1.0.112", registry = "cargo-upgrade" }
 quote = { version = "1.0.50", registry = "cargo-upgrade" }
 syn = { version = "3.0.13", registry = "cargo-upgrade" }
 thiserror = { version = "2.1.2", registry = "cargo-strict" }

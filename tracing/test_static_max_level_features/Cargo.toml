@@ -10,7 +10,7 @@ edition = "2024"
 rust-version = "1.100"
 
 [patch.crates-io]
-proc-macro2 = { version = "1.0.111", registry = "cargo-upgrade" }
+proc-macro2 = { version = "1.0.112", registry = "cargo-upgrade" }
 quote = { version = "1.0.50", registry = "cargo-upgrade" }
 syn = { version = "3.0.13", registry = "cargo-upgrade" }
 thiserror = { version = "2.1.2", registry = "cargo-strict" }

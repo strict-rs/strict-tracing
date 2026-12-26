@@ -134,9 +134,9 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.111"
+version = "1.0.112"
 source = "sparse+https://cargo-upgrade.snoogans.dev/api/v1/crates/"
-checksum = "710a74cd700b20f1d228655542d363331290a585475cdf368792e9a9d4cf737b"
+checksum = "e8210d8a774cfa018146bcc111c1440b9d9ee8572276f9914472a14e047960b1"
 dependencies = [
  "unicode-ident",
 ]

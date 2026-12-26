@@ -29,18 +29,13 @@ strict-test-support = { version = "0.5.4", registry = "cargo-strict" }
 [workspace]
 resolver = "3"
 
-[patch.cargo-upgrade]
-thiserror = { version = "2.1.2", registry = "cargo-strict" }
-
 [patch.strict]
-parking_lot = { version = "0.13.4", registry = "cargo-upgrade" }
-taplo = { version = "0.16.2", registry = "cargo-strict" }
-logos = { version = "0.17.2", registry = "cargo-strict" }
+logos = { version = "0.17.3", registry = "cargo-strict" }
 thiserror = { version = "2.1.2", registry = "cargo-strict" }
 
 [patch.crates-io]
 thiserror = { version = "2.1.2", registry = "cargo-strict" }
-proc-macro2 = { version = "1.0.111", registry = "cargo-upgrade" }
+proc-macro2 = { version = "1.0.112", registry = "cargo-upgrade" }
 quote = { version = "1.0.50", registry = "cargo-upgrade" }
 syn = { version = "3.0.13", registry = "cargo-upgrade" }
 
