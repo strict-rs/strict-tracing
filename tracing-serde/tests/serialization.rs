@@ -187,6 +187,38 @@ mod tests {
   }
 
   #[test]
+  fn event_fields_separate_source_chains_from_leaf_errors() -> Result<(), TestError> {
+    use std::error::Error;
+
+    /// Root cause with no source.
+    #[derive(Debug, thiserror::Error)]
+    #[error("closed")]
+    struct Closed;
+
+    /// An operation carrying the root cause.
+    #[derive(Debug, thiserror::Error)]
+    #[error("read failed")]
+    struct ReadFailed(#[source] Closed);
+
+    let message = event_field("message")?;
+    let answer = event_field("answer")?;
+    let error: &dyn Error = &ReadFailed(Closed);
+    let leaf: &dyn Error = &Closed;
+    let first: &dyn FieldValue = &error;
+    let second: &dyn FieldValue = &leaf;
+    let values = [(&message, Some(first)), (&answer, Some(second))];
+    let valueset = EVENT_META.fields().value_set(&values);
+    let event = tracing_core::Event::new(&EVENT_META, &valueset);
+    ensure_eq(
+      serialize_value(event.field_map())?,
+      json!({"message":"read failed", "message.sources":["closed"], "answer":"closed"}),
+      "only an error with a cause adds a source array",
+    )
+    .map(drop)
+    .map_err(TestError::from)
+  }
+
+  #[test]
   fn events_serialize_metadata_and_recorded_fields() -> Result<(), TestError> {
     let message = event_field("message")?;
     let answer = event_field("answer")?;

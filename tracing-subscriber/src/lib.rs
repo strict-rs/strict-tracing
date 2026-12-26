@@ -50,9 +50,8 @@
 //! - `alloc`: Depend on [`liballoc`] (enabled by "std").
 //! - `env-filter`: Enables the [`EnvFilter`] type, which implements filtering similar to the
 //!   [`env_logger` crate]. **Requires "std"**.
-//! - `fmt`: Enables the [`fmt`] module, which provides a subscriber implementation for printing
-//!   formatted representations of trace events. Enabled by default. **Requires "registry" and
-//!   "std"**.
+//! - `fmt` enables the [`fmt`] subscriber for printing formatted events. It is on by default and
+//!   enables `registry`, `std`, and `chrono`. The default timer reads the checked UTC clock.
 //! - `ansi`: Enables `fmt` support for ANSI terminal colors. Enabled by default.
 //! - `registry`: enables the [`registry`] module. Enabled by default. **Requires "std"**.
 //! - `json`: Enables `fmt` support for JSON output. In JSON output, the ANSI feature does nothing.
@@ -64,6 +63,8 @@
 //!
 //! ### Optional Dependencies
 //!
+//! - `chrono` supplies the clock for [`fmt::time::SystemTime`] and the local and UTC timestamp
+//!   formatters. The subscriber requests `clock` and `std` with Chrono's defaults disabled.
 //! - [`tracing-log`]: Enables better formatting for events emitted by `log` macros in the `fmt`
 //!   subscriber. Enabled by default.
 //! - [`time`][`time` crate]: Enables support for using the [`time` crate] for timestamp formatting
@@ -90,7 +91,7 @@
 //!
 //! ```toml
 //! # Cargo.toml
-//! tracing-subscriber = { version = "0.3", default-features = false }
+//! tracing-subscriber = { version = "0.5.0", registry = "cargo-strict", default-features = false }
 //! ```
 //!
 //! Additional APIs are available when [`liballoc`] is available. To enable
@@ -98,12 +99,12 @@
 //!
 //! ```toml
 //! # Cargo.toml
-//! tracing-subscriber = { version = "0.3", default-features = false, features = ["alloc"] }
+//! tracing-subscriber = { version = "0.5.0", registry = "cargo-strict", default-features = false, features = ["alloc"] }
 //! ```
 //!
 //! ### Unstable Features
 //!
-//! These feature flags enable **unstable** features. The public API may break in 0.1.x
+//! These feature flags enable **unstable** features. The public API may break in 0.5.x
 //! releases. To enable these features, the `--cfg tracing_unstable` must be passed to
 //! `rustc` when compiling.
 //!
@@ -130,27 +131,16 @@
 //!
 //! [feature flags]: https://doc.rust-lang.org/cargo/reference/manifest.html#the-features-section
 //! [`valuable`]: https://crates.io/crates/valuable
-//! [`format::Json`]: crate::fmt::format::Json
+//! [`format::Json`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/format/struct.Json.html
 //!
 //! ## Supported Rust Versions
 //!
-//! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.100. The current Tracing version is not guaranteed to build on
-//! Rust versions earlier than the minimum supported version.
-//!
-//! Tracing follows the same compiler support policies as the rest of the Tokio
-//! project. The current stable Rust compiler and the three most recent minor
-//! versions before it will always be supported. For example, if the current
-//! stable compiler version is 1.69, the minimum supported version will not be
-//! increased past 1.66, three minor versions prior. Increasing the minimum
-//! supported compiler version is not considered a semver breaking change as
-//! long as doing so complies with this policy.
+//! The strict release line uses Rust 2024 and requires Rust `1.100` or newer.
 //!
 //! [`Subscriber`]: tracing_core::subscriber::Subscriber
 //! [`tracing`]: https://docs.rs/tracing/latest/tracing
-//! [`EnvFilter`]: filter::EnvFilter
+//! [`EnvFilter`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html
 //! [`fmt`]: mod@fmt
-//! [`tracing`]: https://crates.io/crates/tracing
 //! [`tracing-log`]: https://crates.io/crates/tracing-log
 //! [`smallvec`]: https://crates.io/crates/smallvec
 //! [`env_logger` crate]: https://crates.io/crates/env_logger

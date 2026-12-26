@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [strict]
   pull_request:
 
 concurrency:
@@ -18,28 +18,71 @@ env:
 jobs:
   check:
     name: ci
+    env: &template-env
+      TEMPLATE_CLI_VERSION: ${{ vars.TEMPLATE_CLI_VERSION }}
+      TEMPLATE_RUST_TOOLCHAIN: ${{ vars.TEMPLATE_RUST_TOOLCHAIN }}
+      CARGO_REGISTRIES_CARGO_UPGRADE_TOKEN: ${{ secrets.CARGO_REGISTRIES_CARGO_UPGRADE_TOKEN }}
+      CARGO_REGISTRIES_CARGO_STRICT_TOKEN: ${{ secrets.CARGO_REGISTRIES_CARGO_STRICT_TOKEN }}
+      CARGO_REGISTRIES_STRICT_TOKEN: ${{ secrets.CARGO_REGISTRIES_STRICT_TOKEN }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
 
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Install the template workflow
-        run: cargo install --git https://github.com/earthlings-dev/template-rs.git --branch main --bin template template-cli
-
-      # The installed command remains the single source of truth for
-      # toolchains, components, targets, and every Cargo tool. The workflow
-      # duplicates no tool list.
-      - name: Bootstrap toolchains, components, targets, and tools
-        run: template init
+      - uses: ./.github/actions/setup-template
 
       # Scope -Dwarnings to the gate so it does not apply while `init` compiles
       # third-party tools from source.
       - name: template ci
         env:
-          RUSTFLAGS: "-Dwarnings"
+          RUSTFLAGS: "-Dwarnings --cfg tokio_unstable --cfg tracing_unstable"
         run: template ci
+
+  feature-contracts:
+    name: Feature and documentation contracts
+    runs-on: ubuntu-latest
+    env: *template-env
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-template
+      - name: Check the minimum compiler
+        run: |
+          rustup toolchain install 1.100 --profile minimal
+          cargo +1.100 check --workspace --all-targets --all-features
+      - name: Check the libraries without development features
+        run: cargo check --lib --no-default-features -p tracing-core -p tracing
+      # Tests in one process share the callsite registry and error counters.
+      - name: Exercise parallel dispatcher registration and reporting
+        run: |
+          cargo test --workspace --lib --tests
+          cargo test --workspace --all-features --lib --tests
+      - name: Exercise default-disabled and formatting-only builds
+        run: |
+          cargo test --no-default-features -p tracing-core
+          cargo test --no-default-features -p tracing
+          cargo test --lib --tests --no-default-features -p tracing-subscriber
+          cargo test --no-default-features --features fmt -p tracing-subscriber --test ansi_escaping
+      - name: Exercise normal and unconditional log forwarding
+        working-directory: tracing/test-log-support
+        run: |
+          cargo test --no-default-features
+          cargo test
+      - name: Check compile-time thresholds
+        working-directory: tracing/test_static_max_level_features
+        run: |
+          cargo test
+          cargo test --release
+      - name: Check both log routes during thread teardown
+        run: cargo test -p tracing-subscriber --features env-filter,tracing/log-always,tracing-log/interest-cache --test fmt_thread_local_teardown --test env_filter_thread_local_teardown
+      - name: Document default features
+        env:
+          RUSTDOCFLAGS: --cfg docsrs
+        run: cargo +nightly doc --workspace --no-deps
+      - name: Document all features
+        env:
+          RUSTDOCFLAGS: -D warnings --cfg docsrs --cfg tracing_unstable
+          RUSTFLAGS: --cfg tokio_unstable --cfg tracing_unstable
+        run: cargo +nightly doc --workspace --no-deps --all-features
 
   # Non-Linux legs validate the platform-dependent surface: check + the full
   # test suite everywhere, and clippy on Windows only — the workspace carries
@@ -49,6 +92,7 @@ jobs:
   # fmt / doc / audit / cq stay Linux-only — they are platform-neutral gates.
   platform:
     name: platform (${{ matrix.os }})
+    env: *template-env
     strategy:
       fail-fast: false
       matrix:
@@ -58,29 +102,22 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # rust-cache keys per-OS automatically, so each leg warms its own cache.
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Install the template workflow
-        run: cargo install --git https://github.com/earthlings-dev/template-rs.git --branch main --bin template template-cli
-
-      - name: Bootstrap toolchains, components, targets, and tools
-        run: template init
+      - uses: ./.github/actions/setup-template
 
       - name: template check
         env:
-          RUSTFLAGS: "-Dwarnings"
+          RUSTFLAGS: "-Dwarnings --cfg tokio_unstable --cfg tracing_unstable"
         run: template check
 
       - name: template lint (windows-only cfg surface)
         if: runner.os == 'Windows'
         env:
-          RUSTFLAGS: "-Dwarnings"
+          RUSTFLAGS: "-Dwarnings --cfg tokio_unstable --cfg tracing_unstable"
         run: template lint
 
       - name: template test-all
         env:
-          RUSTFLAGS: "-Dwarnings"
+          RUSTFLAGS: "-Dwarnings --cfg tokio_unstable --cfg tracing_unstable"
         run: template test-all
 
   # Continuously validates the zig-linked cross-compilation pattern: every
@@ -88,30 +125,28 @@ jobs:
   # cross-smoke for a native run.
   cross:
     name: cross (zigbuild)
+    env: *template-env
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
 
-      - uses: Swatinem/rust-cache@v2
-
       # zig is the one cross tool `template init` cannot install (it is not
       # a cargo package); the maintained setup action provides it.
       - uses: mlugg/setup-zig@v2
 
-      - name: Install the template workflow
-        run: cargo install --git https://github.com/earthlings-dev/template-rs.git --branch main --bin template template-cli
-
-      - name: Bootstrap toolchains, components, targets, and tools
-        run: template init
+      - uses: ./.github/actions/setup-template
 
       - name: template cross
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: template cross
 
       - uses: actions/upload-artifact@v7
         with:
           name: stask-windows-gnu
           path: target/x86_64-pc-windows-gnu/release/stask.exe
+          if-no-files-found: error
           retention-days: 7
 
       # The arm64 Windows artifact is built and retained but not smoke-run:
@@ -121,6 +156,7 @@ jobs:
         with:
           name: stask-windows-gnullvm-arm64
           path: target/aarch64-pc-windows-gnullvm/release/stask.exe
+          if-no-files-found: error
           retention-days: 7
 
   # Proves the zig-linked windows-gnu binary actually runs on Windows — the

@@ -6,22 +6,26 @@ edition = "2024"
 rust-version = "1.100"
 
 [workspace.dependencies]
-thiserror = { version = "2.1.0", registry = "strict" }
-parking_lot = { version = "0.13.1", registry = "strict" }
-strict-test-support = { version = "0.2.0", registry = "strict" }
+thiserror = { version = "2.1.2", registry = "cargo-strict" }
+parking_lot = { version = "0.13.4", registry = "cargo-upgrade" }
+strict-test-support = { version = "0.5.4", registry = "cargo-strict" }
 
 [patch.crates-io]
-proc-macro2 = { version = "=1.0.108", registry = "strict" }
-quote = { version = "=1.0.48", registry = "strict" }
-syn = { version = "=3.0.11", registry = "strict" }
-thiserror = { version = "=2.1.0", registry = "strict" }
+proc-macro2 = { version = "1.0.111", registry = "cargo-upgrade" }
+quote = { version = "1.0.50", registry = "cargo-upgrade" }
+syn = { version = "3.0.13", registry = "cargo-upgrade" }
+thiserror = { version = "2.1.2", registry = "cargo-strict" }
 
 [package]
 name = "test-log-support"
-version = "0.1.0"
+version = "0.1.2"
 publish = false
 edition.workspace = true
 rust-version.workspace = true
+
+[features]
+default = ["log-always"]
+log-always = ["tracing/log-always"]
 
 [dependencies]
 log = { version = "0.4.35", features = ["std"] }
@@ -29,8 +33,12 @@ parking_lot.workspace = true
 strict-test-support.workspace = true
 
 [dev-dependencies]
-tracing = { path = "..", features = ["log", "log-always"] }
+tracing = { path = "..", features = ["log"] }
 thiserror.workspace = true
+
+[[test]]
+name = "log_with_trace"
+required-features = ["log-always"]
 
 [lints]
 workspace = true

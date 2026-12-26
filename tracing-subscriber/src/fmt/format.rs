@@ -20,10 +20,10 @@
 //!   applications, where automated analysis and compact storage of logs is less of a priority than
 //!   readability and visual appeal. See [here](Pretty#example-output) for sample output.
 //!
-//! * [`Json`]: Outputs newline-delimited JSON logs. This is intended for production use with
-//!   systems where structured logs are consumed as JSON by analysis and viewing tools. The JSON
-//!   output is not optimized for human readability. See [here](Json#example-output) for sample
-//!   output.
+//! * [`Json`] emits newline-delimited events for log analysis tools. See the [sample JSON output](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/format/struct.Json.html#example-output).
+//!
+//! [`tracing`]: https://docs.rs/tracing/latest/tracing/
+//! [`Json`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/format/struct.Json.html
 use std::any;
 use std::error::Error;
 use std::fmt::Debug;
@@ -33,14 +33,12 @@ use std::fmt;
 use std::thread::ThreadId;
 use std::thread;
 
-#[cfg(feature = "ansi")]
-use nu_ansi_term::Color;
-#[cfg(feature = "ansi")]
-use nu_ansi_term::Style;
 use tracing_core::Event;
 use tracing_core::Level;
 use tracing_core::Subscriber;
 use tracing_core::field::Field;
+#[cfg(feature = "json")]
+use tracing_core::field::FieldSet;
 use tracing_core::field::Visit;
 use tracing_core::span;
 #[cfg(feature = "tracing-log")]
@@ -209,7 +207,7 @@ pub use pretty::*;
 /// [`layer::Context`]: crate::layer::Context
 /// [`fmt::Layer`]: super::Layer
 /// [`fmt::Subscriber`]: super::Subscriber
-/// [`Event`]: tracing::Event
+/// [`Event`]: tracing_core::Event
 /// [implements `FormatFields`]: super::FmtContext#impl-FormatFields<'writer>
 /// [ANSI terminal escape codes]: https://en.wikipedia.org/wiki/ANSI_escape_code
 /// [`Writer::has_ansi_escapes`]: Writer::has_ansi_escapes
@@ -333,9 +331,13 @@ where
 /// information to the formatter implementation.
 ///
 /// [fields]: tracing_core::field
+/// [`tracing`]: https://docs.rs/tracing/latest/tracing/
 pub struct Writer<'writer> {
   /// The underlying formatter receiving output.
   inner:             &'writer mut dyn Write,
+  /// Fields declared by the span whose initial values are being formatted.
+  #[cfg(feature = "json")]
+  declared: Option<&'static FieldSet>,
   // TODO(eliza): add ANSI support
   /// Whether ANSI escape sequences may be emitted.
   is_ansi:           bool,
@@ -566,6 +568,8 @@ impl<'writer> Writer<'writer> {
     let inner: &mut dyn Write = writer;
     Self {
       inner,
+      #[cfg(feature = "json")]
+      declared: None,
       is_ansi: false,
       ansi_sanitization: true,
     }
@@ -596,6 +600,12 @@ impl<'writer> Writer<'writer> {
     }
   }
 
+  /// Let the span formatter distinguish declared keys from generated ones.
+  #[cfg(feature = "json")]
+  pub(in crate::fmt) const fn with_declared_fields(self, declared: Option<&'static FieldSet>) -> Self {
+    Self { declared, ..self }
+  }
+
   /// Return a new [`Writer`] that mutably borrows [`self`].
   ///
   /// This can be used to temporarily borrow a [`Writer`] to pass a new [`Writer`]
@@ -604,9 +614,13 @@ impl<'writer> Writer<'writer> {
   pub fn by_ref(&mut self) -> Writer<'_> {
     let is_ansi = self.is_ansi;
     let ansi_sanitization = self.ansi_sanitization;
+    #[cfg(feature = "json")]
+    let declared = self.declared;
     let inner: &mut dyn Write = self;
     Writer {
       inner,
+      #[cfg(feature = "json")]
+      declared,
       is_ansi,
       ansi_sanitization,
     }
@@ -631,32 +645,32 @@ impl<'writer> Writer<'writer> {
 
   /// Returns the bold style when ANSI output is enabled.
   #[cfg(feature = "ansi")]
-  pub(in crate::fmt::format) fn bold(&self) -> Style {
+  const fn bold(&self) -> Style {
     if self.is_ansi {
-      return Style::new().bold();
+      return Style::BOLD;
     }
 
-    Style::new()
+    Style::PLAIN
   }
 
   /// Returns the dimmed style when ANSI output is enabled.
   #[cfg(feature = "ansi")]
-  pub(in crate::fmt::format) fn dimmed(&self) -> Style {
+  const fn dimmed(&self) -> Style {
     if self.is_ansi {
-      return Style::new().dimmed();
+      return Style::DIMMED;
     }
 
-    Style::new()
+    Style::PLAIN
   }
 
   /// Returns the italic style when ANSI output is enabled.
   #[cfg(feature = "ansi")]
-  pub(in crate::fmt::format) fn italic(&self) -> Style {
+  const fn italic(&self) -> Style {
     if self.is_ansi {
-      return Style::new().italic();
+      return Style::ITALIC;
     }
 
-    Style::new()
+    Style::PLAIN
   }
 }
 
@@ -679,7 +693,10 @@ impl Write for Writer<'_> {
 
 impl Debug for Writer<'_> {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.debug_struct("Writer")
+    let mut writer = f.debug_struct("Writer");
+    #[cfg(feature = "json")]
+    let _declared = writer.field("declared", &self.declared);
+    writer
       .field("writer", &format_args!("<&mut dyn fmt::Write>"))
       .field("is_ansi", &self.is_ansi)
       .field("ansi_sanitization", &self.ansi_sanitization)
@@ -721,9 +738,11 @@ impl FormatDisplay {
   const FILENAME: u8 = 1 << 5;
   /// Source line number display flag.
   const LINE_NUMBER: u8 = 1 << 6;
+  /// Align displayed thread names to the longest observed name.
+  const THREAD_NAME_PADDING: u8 = 1 << 7;
   /// Default display options.
   const DEFAULT: Self = Self {
-    bits: Self::TIMESTAMP | Self::TARGET | Self::LEVEL,
+    bits: Self::TIMESTAMP | Self::TARGET | Self::LEVEL | Self::THREAD_NAME_PADDING,
   };
 
   /// Returns whether `flag` is enabled.
@@ -898,8 +917,8 @@ impl<F, T> Format<F, T> {
   ///
   /// [`timer`]: super::time::FormatTime
   /// [`time` module]: mod@super::time
-  /// [`UtcTime`]: super::time::UtcTime
-  /// [`LocalTime`]: super::time::LocalTime
+  /// [`UtcTime`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/time/struct.UtcTime.html
+  /// [`LocalTime`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/time/struct.LocalTime.html
   /// [`time` crate]: https://docs.rs/time/0.3
   pub fn with_timer<T2>(self, timer: T2) -> Format<F, T2> {
     Format {
@@ -977,6 +996,18 @@ impl<F, T> Format<F, T> {
     }
   }
 
+  /// Controls padding when [`Self::with_thread_names`] enables thread names.
+  ///
+  /// Full and compact formats align names to the longest observed name by default.
+  /// Disable padding to print each name without tracking its width.
+  #[must_use]
+  pub fn with_thread_names_padding(self, pad_thread_name: bool) -> Self {
+    Self {
+      display: self.display.with_flag(FormatDisplay::THREAD_NAME_PADDING, pad_thread_name),
+      ..self
+    }
+  }
+
   /// Sets whether or not an event's [source code file path][file] is
   /// displayed.
   ///
@@ -1029,15 +1060,15 @@ impl<F, T> Format<F, T> {
     #[cfg(feature = "ansi")]
     {
       if writer.has_ansi_escapes() {
-        let style = Style::new().dimmed();
-        write!(writer, "{}", style.prefix())?;
+        let style = Style::DIMMED;
+        writer.write_str(style.prefix())?;
 
         // If getting the timestamp failed, don't bail --- only bail on
         // formatting errors.
         self.timer.format_time(writer).or_else(|_| writer.write_str("<unknown time>"))?;
 
-        write!(writer, "{} ", style.suffix())?;
-        return Ok(());
+        writer.write_str(style.suffix())?;
+        return writer.write_char(' ');
       }
     }
 
@@ -1128,9 +1159,10 @@ fn write_thread_context(display: FormatDisplay, writer: &mut Writer<'_>) -> fmt:
   if display.thread_name() {
     let current_thread = thread::current();
     match current_thread.name() {
-      Some(name) => {
+      Some(name) if display.contains(FormatDisplay::THREAD_NAME_PADDING) => {
         write!(writer, "{} ", FmtThreadName::new(name))?;
       }
+      Some(name) => write!(writer, "{name} ")?,
       // fall back to thread id when name is absent and ids are not enabled
       None if !display.thread_id() => {
         write!(writer, "{} ", FmtThreadId::new(current_thread.id()))?;
@@ -1165,26 +1197,26 @@ const fn fmt_level<'a>(level: &'a Level, _writer: &Writer<'_>) -> FmtLevel<'a> {
 
 /// Returns dimmed styling configured for the current writer.
 #[cfg(feature = "ansi")]
-fn dimmed_style(writer: &Writer<'_>) -> Style {
+const fn dimmed_style(writer: &Writer<'_>) -> Style {
   writer.dimmed()
 }
 
 /// Returns dimmed styling configured for the current writer.
 #[cfg(not(feature = "ansi"))]
 const fn dimmed_style(_writer: &Writer<'_>) -> Style {
-  Style::new()
+  Style::PLAIN
 }
 
 /// Returns italic styling configured for the current writer.
 #[cfg(feature = "ansi")]
-fn italic_style(writer: &Writer<'_>) -> Style {
+const fn italic_style(writer: &Writer<'_>) -> Style {
   writer.italic()
 }
 
 /// Returns italic styling configured for the current writer.
 #[cfg(not(feature = "ansi"))]
 const fn italic_style(_writer: &Writer<'_>) -> Style {
-  Style::new()
+  Style::PLAIN
 }
 
 impl<S, N, T> FormatEvent<S, N> for Format<Full, T>
@@ -1226,7 +1258,7 @@ where
       #[cfg(feature = "ansi")]
       let bold = writer.bold();
       #[cfg(not(feature = "ansi"))]
-      let bold = Style::new();
+      let bold = Style::PLAIN;
 
       let mut seen = false;
 
@@ -1631,12 +1663,12 @@ where
 
   /// Returns bold styling when ANSI support is enabled.
   #[cfg(feature = "ansi")]
-  fn bold(&self) -> Style {
+  const fn bold(&self) -> Style {
     if self.ansi {
-      return Style::new().bold();
+      return Style::BOLD;
     }
 
-    Style::new()
+    Style::PLAIN
   }
 }
 
@@ -1653,7 +1685,7 @@ where
       }
       #[cfg(not(feature = "ansi"))]
       {
-        Style::new()
+        Style::PLAIN
       }
     };
     let mut seen = false;
@@ -1678,64 +1710,62 @@ where
   }
 }
 
-#[cfg(not(feature = "ansi"))]
-/// No-op styling adapter used when ANSI support is disabled.
-struct Style {
-  /// The no-op prefix emitted before styled values.
-  prefix: &'static str,
-  /// The no-op suffix emitted after styled values.
-  suffix: &'static str,
-}
+/// A complete ANSI prefix, or an empty string for unstyled output.
+#[derive(Clone, Copy)]
+struct Style(&'static str);
 
-#[cfg(not(feature = "ansi"))]
 impl Style {
-  /// Returns a no-op style.
-  const fn new() -> Self {
-    Self {
-      prefix: "", suffix: ""
-    }
-  }
+  /// Emit only the value.
+  const PLAIN: Self = Self("");
+  /// Display span names and delimiters in bold.
+  #[cfg(feature = "ansi")]
+  const BOLD: Self = Self("\x1b[1m");
+  /// Dim timestamps and separators.
+  #[cfg(feature = "ansi")]
+  const DIMMED: Self = Self("\x1b[2m");
+  /// Italicize field names.
+  #[cfg(feature = "ansi")]
+  const ITALIC: Self = Self("\x1b[3m");
 
-  /// Returns `display` without adding style codes.
-  const fn paint<D>(&self, display: D) -> StyledDisplay<D> {
+  /// Surround a value with whole escape sequences when styling is enabled.
+  const fn paint<D>(self, display: D) -> StyledDisplay<D> {
     StyledDisplay {
-      prefix: self.prefix,
+      style: self,
       display,
-      suffix: self.suffix,
     }
   }
 
-  /// Returns the no-op style prefix.
-  const fn prefix(&self) -> &'static str {
-    self.prefix
+  /// Return the complete opening sequence.
+  const fn prefix(self) -> &'static str {
+    self.0
   }
 
-  /// Returns the no-op style suffix.
-  const fn suffix(&self) -> &'static str {
-    self.suffix
+  /// Reset the terminal only after a nonempty prefix.
+  const fn suffix(self) -> &'static str {
+    if self.0.is_empty() { "" } else { "\x1b[0m" }
   }
 }
 
-#[cfg(not(feature = "ansi"))]
-/// Display adapter for no-op styled values.
+/// Display a value while keeping each terminal control sequence in one write.
 struct StyledDisplay<D> {
-  /// The prefix emitted before the value.
-  prefix:  &'static str,
+  /// Styling to apply to the value.
+  style: Style,
   /// The value being displayed.
   display: D,
-  /// The suffix emitted after the value.
-  suffix:  &'static str,
 }
 
-#[cfg(not(feature = "ansi"))]
 impl<D> Display for StyledDisplay<D>
 where
   D: Display,
 {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.write_str(self.prefix)?;
+    let prefix = self.style.prefix();
+    if prefix.is_empty() {
+      return Display::fmt(&self.display, f);
+    }
+    f.write_str(prefix)?;
     Display::fmt(&self.display, f)?;
-    f.write_str(self.suffix)
+    f.write_str(self.style.suffix())
   }
 }
 
@@ -1811,39 +1841,27 @@ const WARN_STR: &str = " WARN";
 /// Error-level display text.
 const ERROR_STR: &str = "ERROR";
 
-#[cfg(not(feature = "ansi"))]
 impl Display for FmtLevel<'_> {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    match *self.level {
-      Level::TRACE => f.pad(TRACE_STR),
-      Level::DEBUG => f.pad(DEBUG_STR),
-      Level::INFO => f.pad(INFO_STR),
-      Level::WARN => f.pad(WARN_STR),
-      Level::ERROR => f.pad(ERROR_STR),
-    }
-  }
-}
-
-#[cfg(feature = "ansi")]
-impl Display for FmtLevel<'_> {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    let label = match *self.level {
+      Level::TRACE => TRACE_STR,
+      Level::DEBUG => DEBUG_STR,
+      Level::INFO => INFO_STR,
+      Level::WARN => WARN_STR,
+      Level::ERROR => ERROR_STR,
+    };
+    #[cfg(feature = "ansi")]
     if self.ansi {
-      match *self.level {
-        Level::TRACE => Display::fmt(&Color::Purple.paint(TRACE_STR), f),
-        Level::DEBUG => Display::fmt(&Color::Blue.paint(DEBUG_STR), f),
-        Level::INFO => Display::fmt(&Color::Green.paint(INFO_STR), f),
-        Level::WARN => Display::fmt(&Color::Yellow.paint(WARN_STR), f),
-        Level::ERROR => Display::fmt(&Color::Red.paint(ERROR_STR), f),
-      }
-    } else {
-      match *self.level {
-        Level::TRACE => f.pad(TRACE_STR),
-        Level::DEBUG => f.pad(DEBUG_STR),
-        Level::INFO => f.pad(INFO_STR),
-        Level::WARN => f.pad(WARN_STR),
-        Level::ERROR => f.pad(ERROR_STR),
-      }
+      let color = match *self.level {
+        Level::TRACE => Style("\x1b[35m"),
+        Level::DEBUG => Style("\x1b[34m"),
+        Level::INFO => Style("\x1b[32m"),
+        Level::WARN => Style("\x1b[33m"),
+        Level::ERROR => Style("\x1b[31m"),
+      };
+      return Display::fmt(&color.paint(label), f);
     }
+    f.pad(label)
   }
 }
 
@@ -2106,15 +2124,14 @@ pub(super) mod test {
   use alloc::format;
   use alloc::string::String;
   use alloc::string::ToString as _;
+  use alloc::vec::Vec;
   use core::fmt::Result as FmtResult;
-  use std::path::Path;
 
   use regex::Regex;
   use strict_test_support::ensure;
   use strict_test_support::ensure_contains;
   use strict_test_support::ensure_eq;
   use strict_test_support::ensure_ok;
-  use strict_test_support::ensure_some;
   use tracing::dispatcher::TryIntoDispatch;
   use tracing::dispatcher::set_default;
   use tracing::field::Empty;
@@ -2145,9 +2162,9 @@ pub(super) mod test {
     /// Preserves the complete native failure and its inputs.
     #[error(transparent)]
     ComparisonString(#[from] strict_test_support::ComparisonFailure<String, String>),
-    /// Preserves the complete native failure and its inputs.
+    /// Retains every write so a split escape sequence is observable.
     #[error(transparent)]
-    OptionString(#[from] strict_test_support::OptionFailure<String>),
+    Writes(#[from] strict_test_support::ComparisonFailure<Vec<String>, Vec<String>>),
     /// Retains the native regex failure.
     #[error(transparent)]
     Regex(#[from] strict_test_support::ResultFailure<regex::Error>),
@@ -2167,6 +2184,82 @@ pub(super) mod test {
     fn format_time(&self, _writer: &mut Writer<'_>) -> FmtResult {
       Err(fmt::Error)
     }
+  }
+
+  #[cfg(feature = "ansi")]
+  #[test]
+  fn level_colors() -> Result<(), TestError> {
+    for (level, plain, styled) in [
+      (Level::TRACE, "TRACE", "\x1b[35mTRACE\x1b[0m"),
+      (Level::DEBUG, "DEBUG", "\x1b[34mDEBUG\x1b[0m"),
+      (Level::INFO, " INFO", "\x1b[32m INFO\x1b[0m"),
+      (Level::WARN, " WARN", "\x1b[33m WARN\x1b[0m"),
+      (Level::ERROR, "ERROR", "\x1b[31mERROR\x1b[0m"),
+    ] {
+      for (ansi, expected) in [(false, plain), (true, styled)] {
+        let mut output = String::new();
+        let writer = Writer::new(&mut output).with_ansi(ansi);
+        let actual = fmt_level(&level, &writer).to_string();
+        ensure_eq(actual, expected.to_owned(), "level colors preserve the padded label").map(drop)?;
+      }
+    }
+    Ok(())
+  }
+
+  #[test]
+  fn painted_writes_whole_escape_sequences() -> Result<(), TestError> {
+    /// Each entry is one write observed at the formatter boundary.
+    #[derive(Default)]
+    struct Writes(Vec<String>);
+
+    impl Write for Writes {
+      fn write_str(&mut self, fragment: &str) -> fmt::Result {
+        self.0.push(fragment.to_owned());
+        Ok(())
+      }
+    }
+
+    let mut writes = Writes::default();
+    ensure_ok(write!(writes, "{}", Style::PLAIN.paint("text")), "plain text formats")?;
+    ensure_eq(writes.0, Vec::from(["text".to_owned()]), "plain text needs a single write").map(drop)?;
+    #[cfg(feature = "ansi")]
+    for (style, prefix) in [(Style::BOLD, "\x1b[1m"), (Style::DIMMED, "\x1b[2m"), (Style::ITALIC, "\x1b[3m")] {
+      let mut styled = Writes::default();
+      ensure_ok(write!(styled, "{}", style.paint("text")), "styled text formats")?;
+      ensure_eq(
+        styled.0,
+        Vec::from([prefix.to_owned(), "text".to_owned(), "\x1b[0m".to_owned()]),
+        "each escape sequence reaches the writer intact",
+      ).map(drop)?;
+    }
+    Ok(())
+  }
+
+  #[cfg(feature = "ansi")]
+  #[test]
+  fn styles_span_and_event_fields() -> Result<(), TestError> {
+    let output = MockMakeWriter::default();
+    let subscriber = Subscriber::builder()
+      .with_writer(output.clone())
+      .without_time()
+      .with_level(false)
+      .with_target(false)
+      .with_ansi(true)
+      .finish();
+    with_default(subscriber, || {
+      let span = tracing::info_span!("span", id = 1);
+      let _enter = span.enter();
+      tracing::info!(count = 2, "hello");
+    })?;
+    let expected = concat!(
+      "\x1b[1mspan\x1b[0m\x1b[1m{\x1b[0m",
+      "\x1b[3mid\x1b[0m\x1b[2m=\x1b[0m1",
+      "\x1b[1m}\x1b[0m\x1b[2m:\x1b[0m ",
+      "hello \x1b[3mcount\x1b[0m\x1b[2m=\x1b[0m2\n",
+    );
+    ensure_eq(output.get_string(), expected.to_owned(), "span and event field styles are balanced")
+      .map(drop)
+      .map_err(TestError::from)
   }
 
   #[test]
@@ -2235,6 +2328,7 @@ pub(super) mod test {
     ensure(defaults.level(), "default display includes levels").map(drop)?;
     ensure(!defaults.thread_id(), "default display omits thread IDs").map(drop)?;
     ensure(!defaults.thread_name(), "default display omits thread names").map(drop)?;
+    ensure(defaults.contains(FormatDisplay::THREAD_NAME_PADDING), "thread name padding defaults to enabled").map(drop)?;
     ensure(!defaults.filename(), "default display omits source files").map(drop)?;
     ensure(!defaults.line_number(), "default display omits source line numbers").map(drop)?;
 
@@ -2266,6 +2360,7 @@ pub(super) mod test {
       .with_level(false)
       .with_thread_ids(true)
       .with_thread_names(true)
+      .with_thread_names_padding(false)
       .with_source_location(true);
 
     ensure(!configured.display.timestamp(), "without_time disables timestamps").map(drop)?;
@@ -2273,6 +2368,7 @@ pub(super) mod test {
     ensure(!configured.display.level(), "with_level disables levels").map(drop)?;
     ensure(configured.display.thread_id(), "with_thread_ids enables thread IDs").map(drop)?;
     ensure(configured.display.thread_name(), "with_thread_names enables thread names").map(drop)?;
+    ensure(!configured.display.contains(FormatDisplay::THREAD_NAME_PADDING), "padding can be disabled independently").map(drop)?;
     ensure(configured.display.filename(), "with_source_location enables file display").map(drop)?;
     ensure(configured.display.line_number(), "with_source_location enables line-number display").map(drop)?;
 
@@ -2619,7 +2715,7 @@ pub(super) mod test {
       .with_ansi(false)
       .with_timer(MockTime);
 
-    let current_path = current_path()?.replace('\\', "\\\\");
+    let current_path = regex::escape(file!());
     let expected = ensure_ok(
       Regex::new(&format!(
         "^fake time tracing_subscriber::fmt::format::test: {current_path}:[0-9]+: hello\n$",
@@ -2665,7 +2761,7 @@ pub(super) mod test {
       .with_level(false)
       .with_ansi(false)
       .with_timer(MockTime);
-    let expected = &format!("fake time tracing_subscriber::fmt::format::test: {}: hello\n", current_path()?);
+    let expected = &format!("fake time tracing_subscriber::fmt::format::test: {}: hello\n", file!());
     assert_info_hello(subscriber, &make_writer, expected)
   }
 
@@ -3001,15 +3097,4 @@ pub(super) mod test {
     .map_err(TestError::from)
   }
 
-  /// Returns the test's module path.
-  fn current_path() -> Result<String, TestError> {
-    let owned_path = Path::new("tracing-subscriber").join("src").join("fmt").join("format.rs");
-    let module_path = ensure_some(owned_path.to_str(), "test module path does not contain invalid unicode").map_err(|failure| {
-      strict_test_support::OptionFailure {
-        context: failure.context,
-        option:  failure.option.map(String::from),
-      }
-    })?;
-    Ok(module_path.to_owned())
-  }
 }

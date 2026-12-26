@@ -83,7 +83,7 @@
 //!
 //! If the closure passed to [`Handle::modify`] unwinds, the value may be half-changed. It is
 //! marked incomplete, and every use of it returns
-//! [`IncompleteUpdate`](crate::update::IncompleteUpdate) until [`Handle::reload`] replaces it or
+//! [`IncompleteUpdate`] until [`Handle::reload`] replaces it or
 //! [`Handle::repair`] fixes it in place. What stops in the meantime follows from the role of
 //! the value:
 //!

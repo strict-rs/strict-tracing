@@ -15,7 +15,7 @@ use crate::field::FieldSet;
 ///
 /// [`Subscriber`]: super::subscriber::Subscriber
 /// [`new_span`]: super::subscriber::Subscriber::new_span
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Id(NonZeroU64);
 
 /// Attributes provided to a `Subscriber` describing a new span when it is
@@ -501,6 +501,18 @@ mod tests {
         _other => SAW_OTHER,
       };
     }
+  }
+
+  /// Both permutations participate in the ordering check.
+  type OrderingFailure = strict_test_support::ComparisonFailure<[Id; 3], [Id; 3]>;
+
+  #[test]
+  fn span_id_order_follows_the_nonzero_value() -> Result<(), OrderingFailure> {
+    let low = Id::from_non_zero_u64(NonZeroU64::MIN);
+    let high = Id::from_non_zero_u64(NonZeroU64::MAX);
+    let mut ordered = [high, low, high];
+    ordered.sort_unstable();
+    ensure_eq(ordered, [low, high, high], "span IDs sort by their complete numeric value").map(drop)
   }
 
   #[test]

@@ -1,6 +1,7 @@
 [package]
 name = "tracing-log"
-publish = ["strict"]
+publish = ["cargo-strict"]
+include.workspace = true
 version.workspace = true
 authors = ["Tokio Contributors <team@tokio.rs>"]
 edition = { workspace = true }
@@ -36,7 +37,7 @@ thiserror = { workspace = true }
 # Enables the `test_util` subscriber fixtures for this crate's tests.
 tracing-core = { workspace = true, default-features = true, features = ["test-util"] }
 tracing = { workspace = true, default-features = true }
-tracing-subscriber = { workspace = true, default-features = true, features = ["env-filter"] }
+tracing-subscriber = { path = "../tracing-subscriber", default-features = true, features = ["env-filter"] }
 criterion = { workspace = true }
 parking_lot = { workspace = true }
 strict-test-support = { workspace = true }

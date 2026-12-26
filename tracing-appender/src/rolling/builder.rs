@@ -460,6 +460,44 @@ mod tests {
   }
 
   #[test]
+  fn retention_allows_a_missing_directory_but_rejects_a_file() -> Result<(), TestError> {
+    let root = ensure_ok(tempfile::tempdir(), "create retention test parent")?;
+    let logs = root.path().join("logs");
+    let builder = RollingFileAppender::builder()
+      .rotation(Rotation::DAILY)
+      .max_log_files(2)
+      .filename_suffix("log");
+    let mut writer = ensure_ok(builder.build(&logs), "the first writer creates the log directory")?;
+    ensure_ok(writer.write_all(b"first entry\n"), "write through the retained appender")?;
+    ensure_ok(writer.flush(), "flush the retained appender")?;
+    drop(writer);
+    let occupied = root.path().join("occupied");
+    ensure_ok(fs::write(&occupied, b"existing file"), "create a file at the requested directory")?;
+    let error = match builder.build(&occupied) {
+      Ok(appender) => return Err(TestError::UnexpectedAppender(Box::new(appender))),
+      Err(error) => error,
+    };
+    ensure_eq(
+      error.context.to_owned(),
+      "failed to prune old log files".to_owned(),
+      "retention reports directory access errors at the pruning boundary",
+    )
+    .map(drop)?;
+    ensure(
+      error.source.kind() != io::ErrorKind::NotFound,
+      "the existing file retains its original directory error",
+    )
+    .map(drop)?;
+    ensure_eq(
+      ensure_ok(fs::read_to_string(occupied), "read the file that blocked pruning")?,
+      "existing file".to_owned(),
+      "refused pruning leaves the file intact",
+    )
+    .map(drop)
+    .map_err(TestError::from)
+  }
+
+  #[test]
   fn build_reports_contextual_io_error_when_directory_is_a_file() -> Result<(), TestError> {
     let file = ensure_ok(tempfile::NamedTempFile::new(), "create temp file")?;
     let result = Builder::new().filename_prefix("app").build(file.path());

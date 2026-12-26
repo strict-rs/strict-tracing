@@ -7,9 +7,9 @@
 Support for logging [`tracing`] events natively to [journald],
 preserving structured information.
 
-[![Crates.io][crates-badge]][crates-url]
-[![Documentation][docs-badge]][docs-url]
-[![Documentation (v0.2.x)][docs-v0.2.x-badge]][docs-v0.2.x-url]
+[![Upstream on crates.io][crates-badge]][crates-url]
+[![Upstream documentation][docs-badge]][docs-url]
+[![Upstream documentation (v0.2.x)][docs-v0.2.x-badge]][docs-v0.2.x-url]
 [![MIT licensed][mit-badge]][mit-url]
 ![maintenance status][maint-badge]
 
@@ -40,17 +40,7 @@ and events to [`systemd-journald`][journald], on Linux distributions that use
 
 ## Supported Rust Versions
 
-Tracing is built against the latest stable release. The minimum supported
-version is 1.100. The current Tracing version is not guaranteed to build on Rust
-versions earlier than the minimum supported version.
-
-Tracing follows the same compiler support policies as the rest of the Tokio
-project. The current stable Rust compiler and the three most recent minor
-versions before it will always be supported. For example, if the current stable
-compiler version is 1.69, the minimum supported version will not be increased
-past 1.66, three minor versions prior. Increasing the minimum supported compiler
-version is not considered a semver breaking change as long as doing so complies
-with this policy.
+The strict release line uses Rust 2024 and requires Rust `1.100` or newer.
 
 ## License
 

@@ -1357,6 +1357,21 @@ mod test {
   }
 
   #[test]
+  fn field_set_rejects_the_first_field_beyond_its_own_length() -> Result<(), TestError> {
+    let fields = TEST_META_1.fields();
+    let (foo, bar, baz) = test_fields(fields)?;
+    let subset = FieldSet::new(&["foo", "bar"], fields.callsite());
+    ensure(subset.contains(&foo), "the first field belongs to the subset").map(drop)?;
+    ensure(subset.contains(&bar), "the last field belongs to the subset").map(drop)?;
+    ensure(
+      !subset.contains(&baz),
+      "a shared callsite cannot admit the field at the subset length",
+    )
+    .map(drop)
+    .map_err(TestError::from)
+  }
+
+  #[test]
   fn empty_value_set_is_empty() -> Result<(), TestError> {
     let fields = TEST_META_1.fields();
     let valueset = fields.value_set(&[]);

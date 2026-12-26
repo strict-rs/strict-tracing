@@ -1,6 +1,7 @@
 [package]
 name = "tracing-flame"
-publish = ["strict"]
+publish = ["cargo-strict"]
+include.workspace = true
 version.workspace = true
 authors = [
     "Jane Lusby <jlusby@yaah.dev>",

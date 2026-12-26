@@ -14,28 +14,16 @@ use crate::fmt::writer::WriteAdaptor;
 ///
 /// To format the current [UTC time] instead, use the [`UtcTime`] type.
 ///
-/// <div class="example-wrap" style="display:inline-block">
-/// <pre class="compile_fail" style="white-space:normal;font:inherit;">
-///     <strong>Warning</strong>: The <a href = "https://docs.rs/time/0.3/time/"><code>time</code>
-///     crate</a> must be compiled with <code>--cfg unsound_local_offset</code> in order to use
-///     local timestamps. When this cfg is not enabled, local timestamps cannot be recorded, and
-///     events will be logged without timestamps.
-///
-///    Alternatively, [`OffsetTime`] can log with a local offset if it is initialized early.
-///
-///    See the <a href="https://docs.rs/time/0.3.4/time/#feature-flags"><code>time</code>
-///    documentation</a> for more details.
-/// </pre></div>
+/// Each event queries the system's current UTC offset. If the system cannot
+/// supply it, formatting the timestamp returns [`fmt::Error`]. Use [`OffsetTime`]
+/// to choose a fixed offset at initialization.
 ///
 /// [local time]: time::OffsetDateTime::now_local
 /// [UTC time]:     time::OffsetDateTime::now_utc
 /// [formatter]:    time::formatting::Formattable
 /// [`time` crate]: time
 #[derive(Clone, Debug)]
-#[cfg_attr(
-  docsrs,
-  doc(cfg(all(unsound_local_offset, feature = "time", feature = "local-time")))
-)]
+#[cfg_attr(docsrs, doc(cfg(all(feature = "time", feature = "local-time"))))]
 #[cfg(feature = "local-time")]
 pub struct LocalTime<F> {
   /// The formatter used for each local timestamp.
@@ -107,21 +95,10 @@ impl LocalTime<well_known::Rfc3339> {
 #[cfg(feature = "local-time")]
 impl<F: Formattable> LocalTime<F> {
   /// Returns a formatter that formats the current [local time] using the
-  /// [`time` crate] with the provided provided format. The format may be any
+  /// [`time` crate] with the provided format. The format may be any
   /// type that implements the [`Formattable`] trait.
   ///
-  ///
-  /// <div class="example-wrap" style="display:inline-block">
-  /// <pre class="compile_fail" style="white-space:normal;font:inherit;">
-  ///     <strong>Warning</strong>: The <a href = "https://docs.rs/time/0.3/time/">
-  ///     <code>time</code> crate</a> must be compiled with <code>--cfg
-  ///     unsound_local_offset</code> in order to use local timestamps. When this
-  ///     cfg is not enabled, local timestamps cannot be recorded, and
-  ///     events will be logged without timestamps.
-  ///
-  ///    See the <a href="https://docs.rs/time/0.3.4/time/#feature-flags">
-  ///    <code>time</code> documentation</a> for more details.
-  /// </pre></div>
+  /// See [`LocalTime`] for local offset lookup and failure behavior.
   ///
   /// Typically, the format will be a format description string, or one of the
   /// `time` crate's [well-known formats].

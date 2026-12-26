@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`tracing-attributes-internal` is the normal (non-proc-macro) library holding all parsing and expansion logic behind the `tracing-attributes` facade; the facade's `#[proc_macro_attribute] instrument` delegates here. `publish = false` — its only consumer is the sibling shim, which is why the crate can expose a genuinely public module tree without that tree being a semver commitment. Workspace-wide build/test/feature/commit conventions live in the root `AGENTS.md`.
+`tracing-attributes-internal` owns parsing and expansion for the `tracing-attributes` facade. Publish this library to `cargo-strict` before the facade, which requires its exact version. Application code uses `#[instrument]` through the facade or the runtime re-export.
 
 ## Architecture
 
@@ -10,7 +10,9 @@ Three modules under a genuinely public tree (`pub mod attr;`, `pub mod entry;`, 
 - `attr.rs` — argument parsing. `InstrumentArgs` (the `Parse` impl driving the whole `#[instrument(...)]` arg list) collects `name`/`target`/`parent`/`follows_from`/`level`/`skip`/`skip_all`/`fields`/`err`/`ret`, with each argument's duplicate guard testing its own field. Custom keywords live in `mod kw`. Supporting types: `Level` (string `"info"`, numeric `1`–`5`, or a `Path` like `Level::DEBUG`), `EventArgs` + `FormatMode` (`Debug`/`Display`) for `err(...)`/`ret(...)`, and `Fields`/`Field`/`FieldName`/`FieldKind` for the `fields(...)` DSL.
 - `expand.rs` — codegen. `gen_function` → `gen_block` emit the span-creating wrapper; `AsyncInfo::from_fn` / `gen_async` rewrite async-trait-style bodies (`async-trait <= 0.1.43`'s inner `async fn` + `Box::pin`, and `>= 0.1.44`'s `Box::pin(async move {...})`) so the *inner future* is instrumented rather than the allocating wrapper. `gen_async` returns `proc_macro2::TokenStream`. Several generated fragments deliberately include narrow `#[allow(clippy::...)]` attributes in the *emitted* tokens because the macro output must compile under downstream lint settings — those are output text, not source-level suppressions.
 
-Non-obvious: unrecognized `#[instrument]` args are not hard errors. `InstrumentArgs::warnings()` accumulates them and emits a fake `#[deprecated]` const so they surface as warnings (backwards-compat hack until `proc_macro::Diagnostic` stabilizes).
+Gate `FormatMode::Valuable` in the parser and both expansion paths on `all(tracing_unstable, feature = "valuable")`. Reject unavailable or duplicate formats. Preserve `Display` as the default for errors and `Debug` for returns.
+
+Keep unknown top-level `#[instrument]` arguments as warnings through `InstrumentArgs::warnings()`. Format errors within a recognized argument still fail parsing.
 
 ## Testing
 

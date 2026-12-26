@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`tracing-tower` instruments `tower` services with per-request and per-service spans. **Experimental and unreleased** — version `0.1.0`, never published to crates.io, and still no `tests/` directory. Its public API now carries docs and inherits the workspace lint policy, but the API remains unstable. Workspace-wide build/test/feature/commit conventions live in the root `AGENTS.md`.
+`tracing-tower` instruments `tower` services with per-request and per-service spans. This experimental package shares the workspace version and uses `cargo-strict`.
 
 ## Architecture
 
@@ -17,5 +17,5 @@
 
 ## Testing
 
-- No `tests/` directory exists. `cargo check -p tracing-tower --all-features` (CI's check job covers it) is the only gate; `--all-features` is required to compile `http.rs`.
-- Because there are no behavior tests, do not treat docs-only compilation as proof of runtime behavior when changing service/make-service polling. Add focused tests before making semantic changes.
+- Run `cargo test -p tracing-tower --all-features` to exercise the HTTP constructors, layers, and make-service futures in `tests/instrumentation.rs`.
+- Keep the request span out of `poll_ready`, preserve inner errors, and verify that a consumed make-service future returns `Pending` on a second poll.

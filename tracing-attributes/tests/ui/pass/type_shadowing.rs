@@ -10,8 +10,11 @@ enum Bar {
 
 #[tracing::instrument]
 fn this_is_fine() -> Foo {
-    // glob import imports Bar::Foo, shadowing Foo
+    // The body sees the variant, while the return type names the outer alias.
     use Bar::*;
+    let Foo = Bar::Foo;
 }
 
-fn main() {}
+fn main() -> Foo {
+    this_is_fine()
+}

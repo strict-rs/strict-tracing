@@ -4,30 +4,24 @@
 
 # tracing-test
 
-Utilities for testing [`tracing`][tracing] and crates that uses it.
+Private test helpers for [`tracing`](../tracing) and its integrations.
 
-[![Documentation (v0.2.x)][docs-v0.2.x-badge]][docs-v0.2.x-url]
 [![MIT licensed][mit-badge]][mit-url]
 [![Build Status][actions-badge]][actions-url]
 [![Discord chat][discord-badge]][discord-url]
 
-[Documentation][docs-v0.2.x-url] | [Chat][discord-url]
-
-[docs-v0.2.x-badge]: https://img.shields.io/badge/docs-v0.2.x-blue
-[docs-v0.2.x-url]: https://tracing.rs/tracing_mock
 [mit-badge]: https://img.shields.io/badge/license-MIT-blue.svg
-[mit-url]: https://github.com/tokio-rs/tracing/blog/main/tracing-test/LICENSE
+[mit-url]: LICENSE
 [actions-badge]: https://github.com/strict-rs/strict-tracing/actions/workflows/ci.yml/badge.svg
-[actions-url]:https://github.com/strict-rs/strict-tracing/actions/workflows/ci.yml
+[actions-url]: https://github.com/strict-rs/strict-tracing/actions/workflows/ci.yml
 [discord-badge]: https://img.shields.io/discord/500028886025895936?logo=discord&label=discord&logoColor=white
 [discord-url]: https://discord.gg/EeF3cQw
 
 ## Overview
 
-[`tracing`] is a framework for instrumenting Rust programs to collect
-structured, event-based diagnostic information. `tracing-test` provides
-some reusable tools to aid in testing, but that are only intended for
-internal use. For mocks and expectations, see [`tracing-mock`].
+`PollN` and `block_on_future` exercise instrumented futures across repeated polls. Use `teardown::run` to emit events from a worker after its subscriber has released thread-local buffers. Register the exit callback before the worker emits its first event so that the callback runs last.
+
+Use a local development dependency for these helpers. For published mocks and expectations, see [`tracing-mock`](../tracing-mock).
 
 *Compiler support: [requires `rustc` 1.100+][msrv]*
 
@@ -35,17 +29,7 @@ internal use. For mocks and expectations, see [`tracing-mock`].
 
 ## Supported Rust Versions
 
-Tracing is built against the latest stable release. The minimum supported
-version is 1.100. The current Tracing version is not guaranteed to build on Rust
-versions earlier than the minimum supported version.
-
-Tracing follows the same compiler support policies as the rest of the Tokio
-project. The current stable Rust compiler and the three most recent minor
-versions before it will always be supported. For example, if the current stable
-compiler version is 1.45, the minimum supported version will not be increased
-past 1.42, three minor versions prior. Increasing the minimum supported compiler
-version is not considered a semver breaking change as long as doing so complies
-with this policy.
+The strict release line uses Rust 2024 and requires Rust `1.100` or newer.
 
 ## License
 

@@ -989,23 +989,13 @@ where
 
   /// Called before [`Layer::on_event`], to determine if `on_event` should be called.
   ///
-  /// <div class="example-wrap" style="display:inline-block">
-  /// <pre class="ignore" style="white-space:normal;font:inherit;">
-  ///
-  /// **Note**: This method determines whether an event is globally enabled,
-  /// *not* whether the individual `Layer` will be notified about the
-  /// event. This is intended to be used by `Layer`s that implement
-  /// filtering for the entire stack. `Layer`s which do not wish to be
-  /// notified about certain events but do not wish to globally disable them
-  /// should ignore those events in their [`on_event`][Self::on_event].
-  ///
-  /// </pre></div>
+  /// > **Global filtering** Returning `Ok(false)` disables the event for the entire
+  /// > stack. To ignore an event in just this layer, skip it in [`on_event`].
   ///
   /// See [the trait-level documentation] for more information on filtering
   /// with `Layer`s.
   ///
   /// [`on_event`]: Self::on_event
-  /// [`Interest`]: tracing_core::Interest
   /// [the trait-level documentation]: #filtering-with-layers
   ///
   /// # Errors
@@ -1588,7 +1578,7 @@ feature! {
         /// multiple invocations of this method. However, note that changes in the
         /// maximum level will **only** be reflected after the callsite [`Interest`]
         /// cache is rebuilt, by calling the
-        /// [`tracing_core::callsite::rebuild_interest_cache`][rebuild] function.
+        /// [`tracing_core::callsite::rebuild_interest_cache`] function.
         /// Therefore, if the `Filter` will change the value returned by this
         /// method, it is responsible for ensuring that
         /// [`rebuild_interest_cache`][rebuild] is called after the value of the max
@@ -1785,14 +1775,8 @@ where
 
   #[inline]
   fn max_level_hint(&self) -> SubscriberResult<Option<LevelFilter>> {
-    self.as_ref().map_or_else(
-      || {
-        // There is no inner layer, so this layer will
-        // never enable anything.
-        Ok(Some(LevelFilter::OFF))
-      },
-      Layer::max_level_hint,
-    )
+    // An absent layer never enables anything.
+    self.as_ref().map_or(Ok(Some(LevelFilter::OFF)), Layer::max_level_hint)
   }
 
   #[inline]

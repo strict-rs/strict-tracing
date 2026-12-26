@@ -9,6 +9,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use tracing_core::subscriber::SubscriberError;
+
+/// Result of the function that reassigns its borrowed input.
+type BorrowedLength = Result<usize, String>;
+
 /// Native failures from these behavioral checks.
 #[derive(Debug, thiserror::Error)]
 enum TestError {
@@ -21,6 +25,12 @@ enum TestError {
   /// Preserves the complete native failure and its inputs.
   #[error(transparent)]
   ComparisonUsize(#[from] strict_test_support::ComparisonFailure<usize, usize>),
+  /// The instrumented fallible body must return the local borrow's length.
+  #[error(transparent)]
+  BorrowLength(#[from] strict_test_support::ComparisonFailure<BorrowedLength, BorrowedLength>),
+  /// Retain the complete buffer after the future mutates its captured inputs.
+  #[error(transparent)]
+  Contents(#[from] strict_test_support::ComparisonFailure<String, String>),
   /// Preserves the complete native failure and its inputs.
   #[error(transparent)]
   ResultSubscriberError(#[from] strict_test_support::ResultFailure<SubscriberError>),
@@ -30,6 +40,7 @@ use strict_test_support::ensure;
 use strict_test_support::ensure_eq;
 use strict_test_support::ensure_ok;
 use tracing::field::debug;
+use tracing::field::display;
 use tracing::subscriber::with_default;
 use tracing_attributes::instrument;
 use tracing_mock::expect;
@@ -590,4 +601,115 @@ fn manual_box_pin() -> Result<(), TestError> {
 
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
+}
+
+#[test]
+fn async_mutable_inputs_supply_custom_fields_before_the_first_poll() -> Result<(), TestError> {
+  #[instrument(skip(buffer), fields(initial = %buffer))]
+  async fn append(mut buffer: String, mut copies: usize) -> String {
+    while copies > 0 {
+      buffer.push('!');
+      copies = copies.saturating_sub(1);
+    }
+    buffer
+  }
+
+  let span = expect::span().named("append");
+  let fields = expect::field("copies")
+    .with_value(&2_usize)
+    .and(expect::field("initial").with_value(&display("start")))
+    .only();
+  let (subscriber, handle) = subscriber::mock()
+    .new_span(span.clone().with_fields(fields))
+    .enter(span.clone())
+    .exit(span.clone())
+    .enter(span.clone())
+    .exit(span.clone())
+    .close_span(span)
+    .only()
+    .run_with_handle();
+  let rendered = with_default(subscriber, || block_on_future(append(String::from("start"), 2)))?;
+  ensure_eq(rendered, String::from("start!!"), "the future owns and changes both inputs").map(drop)?;
+  ensure_ok(handle.finished(), "the span captures only the original fields")?;
+  ensure_eq(
+    block_on_future(append(String::from("quiet"), 0)),
+    String::from("quiet"),
+    "an inactive span leaves ownership with the future",
+  )
+  .map(drop)
+  .map_err(TestError::from)
+}
+
+// Reproduces https://github.com/tokio-rs/tracing/issues/2717
+#[test]
+fn async_fn_mut_arg_reassigned_to_local_borrow() -> Result<(), TestError> {
+  #[instrument]
+  async fn longest_len(mut arg: &str, other: usize) -> usize {
+    let local = String::from("a local string");
+    if other > 0 {
+      arg = &local;
+    }
+    arg.len()
+  }
+
+  #[instrument(err, ret)]
+  async fn with_err_and_ret(mut arg: &str) -> Result<usize, String> {
+    if arg.is_empty() {
+      return Err("empty argument".to_owned());
+    }
+    let local = String::from("a local string");
+    arg = &local;
+    Ok(arg.len())
+  }
+
+  // a `mut` parameter that is only used by value must not trigger
+  // `unused_mut` on the rewritten signature
+  #[instrument]
+  #[deny(unused_mut)]
+  async fn counts_up(mut n: usize) -> usize {
+    n = n.saturating_add(1);
+    n
+  }
+
+  let span = expect::span().named("longest_len");
+  let span2 = expect::span().named("with_err_and_ret");
+  let (subscriber, handle) = subscriber::mock()
+    .new_span(
+      span.clone().with_fields(
+        expect::field("arg")
+          .with_value(&"short")
+          .and(expect::field("other").with_value(&1_usize)),
+      ),
+    )
+    .enter(span.clone())
+    .exit(span.clone())
+    .enter(span.clone())
+    .exit(span.clone())
+    .close_span(span)
+    .new_span(span2.clone().with_fields(expect::field("arg").with_value(&"short")))
+    .enter(span2.clone())
+    .event(expect::event().with_fields(expect::field("return")))
+    .exit(span2.clone())
+    .enter(span2.clone())
+    .exit(span2.clone())
+    .close_span(span2)
+    .only()
+    .run_with_handle();
+
+  let (length, returned) = with_default(subscriber, || {
+    (block_on_future(longest_len("short", 1)), block_on_future(with_err_and_ret("short")))
+  })?;
+  ensure_eq(length, 14, "a local borrow can replace a mutable input").map(drop)?;
+  ensure_eq(returned, Ok(14), "return instrumentation keeps the local lifetime").map(drop)?;
+  ensure_ok(handle.finished(), "instrumentation records the original arguments before rebinding")?;
+  ensure_eq(block_on_future(longest_len("short", 0)), 5, "the unmodified path retains the input").map(drop)?;
+  ensure_eq(
+    block_on_future(with_err_and_ret("")),
+    Err("empty argument".to_owned()),
+    "an early return keeps the error",
+  )
+  .map(drop)?;
+  ensure_eq(block_on_future(counts_up(1)), 2, "owned mutable inputs remain assignable")
+    .map(drop)
+    .map_err(TestError::from)
 }

@@ -84,8 +84,7 @@
 //!
 //! * [`format::Json`]: Outputs newline-delimited JSON logs. This is intended for production use
 //!   with systems where structured logs are consumed as JSON by analysis and viewing tools. The
-//!   JSON output is not optimized for human readability. See [here](format::Json#example-output)
-//!   for sample output.
+//!   [sample JSON output](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/format/struct.Json.html#example-output) illustrates the fields produced by the `json` feature.
 //!
 //! ### Customizing Formatters
 //!
@@ -175,12 +174,12 @@
 //! # Ok(()) }
 //! ```
 //!
-//! [`EnvFilter`]: super::filter::EnvFilter
+//! [`EnvFilter`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html
+//! [`format::Json`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/format/struct.Json.html
 //! [`env_logger`]: https://docs.rs/env_logger/
 //! [`filter`]: super::filter
 //! [`FmtSubscriber`]: Subscriber
-//! [`Subscriber`]:
-//!     https://docs.rs/tracing/latest/tracing/trait.Subscriber.html
+//! [`Subscriber`]: tracing_core::Subscriber
 //! [`tracing`]: https://crates.io/crates/tracing
 //! [`fmt::format`]: mod@crate::fmt::format
 
@@ -563,8 +562,8 @@ where
   ///
   /// [`timer`]: time::FormatTime
   /// [`time` module]: mod@time
-  /// [`UtcTime`]: time::UtcTime
-  /// [`LocalTime`]: time::LocalTime
+  /// [`UtcTime`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/time/struct.UtcTime.html
+  /// [`LocalTime`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/time/struct.LocalTime.html
   /// [`time` crate]: https://docs.rs/time/0.3
   pub fn with_timer<T2>(self, timer: T2) -> SubscriberBuilder<N, format::Format<L, T2>, F, W> {
     SubscriberBuilder {
@@ -722,6 +721,16 @@ where
   pub fn with_thread_names(self, display_thread_names: bool) -> Self {
     Self {
       inner: self.inner.with_thread_names(display_thread_names),
+      ..self
+    }
+  }
+
+  /// Sets whether full and compact output align thread names to the longest name seen.
+  ///
+  /// Padding is enabled by default and only applies with [`Self::with_thread_names`].
+  pub fn with_thread_names_padding(self, pad_thread_name: bool) -> Self {
+    Self {
+      inner: self.inner.with_thread_names_padding(pad_thread_name),
       ..self
     }
   }
@@ -974,8 +983,8 @@ impl<N, E, F, W> SubscriberBuilder<N, E, F, W> {
   /// let subscriber = fmt().with_max_level(LevelFilter::OFF).finish();
   /// ```
   /// [verbosity level]: tracing_core::Level
-  /// [`EnvFilter`]: struct@crate::filter::EnvFilter
-  /// [`with_env_filter`]: fn@Self::with_env_filter
+  /// [`EnvFilter`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html
+  /// [`with_env_filter`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/struct.SubscriberBuilder.html#method.with_env_filter
   pub fn with_max_level(self, filter_config: impl Into<LevelFilter>) -> SubscriberBuilder<N, E, LevelFilter, W> {
     let filter = filter_config.into();
     SubscriberBuilder {
@@ -1165,7 +1174,7 @@ impl<N, E, F, W> SubscriberBuilder<N, E, F, W> {
 ///
 /// [`LogTracer`]:
 ///     https://docs.rs/tracing-log/0.1.0/tracing_log/struct.LogTracer.html
-/// [`RUST_LOG` environment variable]: crate::filter::EnvFilter::DEFAULT_ENV
+/// [`RUST_LOG` environment variable]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html#associatedconstant.DEFAULT_ENV
 #[allow(
   clippy::single_call_fn,
   reason = "public initialization helper is part of the documented formatting subscriber API"

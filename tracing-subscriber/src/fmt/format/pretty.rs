@@ -33,6 +33,8 @@ use super::{DebugValue, FmtThreadId};
 /// multi-line output format. Each individual event may output multiple lines of
 /// text.
 ///
+/// [`Json`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/format/struct.Json.html
+///
 /// # Example Output
 ///
 /// <pre><font color="#4E9A06"><b>:;</b></font> <font color="#4E9A06">cargo</font> run --example fmt-pretty
@@ -109,7 +111,6 @@ use super::{DebugValue, FmtThreadId};
 ///
 /// [`Full`]: crate::fmt::format::Full
 /// [`Compact`]: crate::fmt::format::Compact
-/// [`Json`]: crate::fmt::format::Json
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct Pretty {
     /// Whether the event's source location is displayed.

@@ -37,10 +37,9 @@ pub use chrono_crate::ChronoUtc;
 ///
 /// This trait is used by `Format` to include a timestamp with each `Event` when it is logged.
 ///
-/// Notable default implementations of this trait are `SystemTime` and `()`. The former prints the
-/// current time as reported by `std::time::SystemTime`, and the latter does not print the current
-/// time at all. `FormatTime` is also automatically implemented for any function pointer with the
-/// appropriate signature.
+/// [`SystemTime`] reads the UTC clock with [`chrono::Utc::try_now`] and writes a UTC timestamp.
+/// The unit type `()` writes nothing. Function pointers with the appropriate signature also
+/// implement `FormatTime`.
 ///
 /// The full list of provided implementations can be found in [`time`].
 ///
@@ -59,10 +58,7 @@ pub trait FormatTime {
   fn format_time(&self, writer: &mut Writer<'_>) -> fmt::Result;
 }
 
-/// Returns a new `SystemTime` timestamp provider.
-///
-/// This can then be configured further to determine how timestamps should be
-/// configured.
+/// Returns the default [`SystemTime`] timestamp provider.
 ///
 /// This is equivalent to calling
 /// ```rust
@@ -75,13 +71,10 @@ pub const fn time() -> SystemTime {
   SystemTime
 }
 
-/// Returns a new `Uptime` timestamp provider.
+/// Returns a new [`Uptime`] timestamp provider.
 ///
 /// With this timer, timestamps will be formatted with the amount of time
 /// elapsed since the timestamp provider was constructed.
-///
-/// This can then be configured further to determine how timestamps should be
-/// configured.
 ///
 /// This is equivalent to calling
 /// ```rust

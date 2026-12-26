@@ -12,8 +12,8 @@ To use `tracing-subscriber`, add the following to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-tracing = "0.1"
-tracing-subscriber = "0.3"
+tracing = { version = "0.5.0", registry = "cargo-strict" }
+tracing-subscriber = { version = "0.5.0", registry = "cargo-strict" }
 ```
 
 Then create and install a `Subscriber`, for example using [`try_init()`]:
@@ -24,7 +24,7 @@ use tracing::info;
 use tracing_subscriber;
 
 fn main() -> Result<(), Box<dyn Error + Send + Sync + 'static>> {
-    // install global subscriber configured based on RUST_LOG envvar.
+    // Install the process-wide formatter before emitting the first event.
     tracing_subscriber::fmt().try_init()?;
 
     let number_of_yaks = 3;
@@ -41,10 +41,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync + 'static>> {
 }
 ```
 
-Using `try_init()` calls [`set_global_default()`] and returns an error if a
-global subscriber has already been installed. Once installed successfully, this
-subscriber will be used as the default in all threads for the remainder of the
-duration of the program, similar to how loggers work in the `log` crate.
+`try_init()` returns an error if registration fails or a global default is already installed. A registration failure leaves the previous default intact. Once [`set_global_default()`] succeeds, all threads use that subscriber unless they have a thread-local override.
 
 [tracing-subscriber-docs]: https://docs.rs/tracing-subscriber/
 [fmt]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/index.html

@@ -386,3 +386,126 @@ fn test_dbg_warn() -> Result<(), TestError> {
   ensure_ok(handle.finished(), "mock expectations should finish")?;
   Ok(())
 }
+
+#[cfg(all(tracing_unstable, feature = "valuable"))]
+mod valuable {
+  use strict_test_support::ensure_ok;
+  use tracing::Level;
+  use tracing::field::debug;
+  use tracing::field::valuable;
+  use tracing::subscriber::with_default;
+  use tracing_attributes::instrument;
+  use tracing_mock::expect;
+  use tracing_mock::field::ExpectedField;
+  use tracing_mock::subscriber;
+
+  use super::TestError;
+
+  /// Check the field and level between entering and closing a single function span.
+  fn check_event<T>(name: &'static str, field: ExpectedField, level: Level, run: fn() -> T) -> Result<(), TestError> {
+    let span = expect::span().named(name).at_level(Level::INFO);
+    let (subscriber, handle) = subscriber::mock()
+      .new_span(span.clone())
+      .enter(span.clone())
+      .event(expect::event().with_fields(field).at_level(level))
+      .exit(span.clone())
+      .close_span(span)
+      .only()
+      .run_with_handle();
+    let _returned = with_default(subscriber, run)?;
+    ensure_ok(handle.finished(), "the expansion must emit exactly the requested event")
+      .map(drop)
+      .map_err(TestError::from)
+  }
+
+  /// Expected structured error value for an instrumented result.
+  fn error_field(message: &str) -> ExpectedField {
+    expect::field("error").with_value(&valuable(&message.to_owned()))
+  }
+
+  #[test]
+  fn test_ret_valuable_info() -> Result<(), TestError> {
+    #[instrument(ret(Valuable))]
+    fn ret_valuable_info() -> i32 {
+      42
+    }
+    check_event(
+      "ret_valuable_info",
+      expect::field("return").with_value(&valuable(&42)),
+      Level::INFO,
+      ret_valuable_info,
+    )
+  }
+
+  #[test]
+  fn test_ret_err_valuable_ok() -> Result<(), TestError> {
+    #[instrument(err(Valuable), ret(Valuable))]
+    fn ret_err_valuable_ok() -> Result<u8, String> {
+      Ok(0)
+    }
+    check_event(
+      "ret_err_valuable_ok",
+      expect::field("return").with_value(&valuable(&0_u8)),
+      Level::INFO,
+      ret_err_valuable_ok,
+    )
+  }
+
+  #[test]
+  fn test_ret_err_valuable_err() -> Result<(), TestError> {
+    #[instrument(err(Valuable), ret(Valuable))]
+    fn ret_err_valuable_err() -> Result<u8, String> {
+      Err("Error".to_owned())
+    }
+    check_event("ret_err_valuable_err", error_field("Error"), Level::ERROR, ret_err_valuable_err)
+  }
+
+  #[test]
+  fn test_ret_dbg_err_valuable_ok() -> Result<(), TestError> {
+    #[derive(Debug)]
+    struct NotValuable;
+
+    #[instrument(err(Valuable), ret(Debug))]
+    fn ret_dbg_err_valuable_ok() -> Result<NotValuable, String> {
+      Ok(NotValuable)
+    }
+    check_event(
+      "ret_dbg_err_valuable_ok",
+      expect::field("return").with_value(&debug(&NotValuable)),
+      Level::INFO,
+      ret_dbg_err_valuable_ok,
+    )
+  }
+
+  #[test]
+  fn test_ret_dbg_err_valuable_err() -> Result<(), TestError> {
+    #[instrument(err(Valuable), ret(Debug))]
+    fn ret_dbg_err_valuable_err() -> Result<u8, String> {
+      Err("Failure".to_owned())
+    }
+    check_event(
+      "ret_dbg_err_valuable_err",
+      error_field("Failure"),
+      Level::ERROR,
+      ret_dbg_err_valuable_err,
+    )
+  }
+
+  #[test]
+  fn test_err_valuable() -> Result<(), TestError> {
+    #[instrument(err(Valuable))]
+    fn err_valuable() -> Result<u8, String> {
+      Err("Valuable".to_owned())
+    }
+    check_event("err_valuable", error_field("Valuable"), Level::ERROR, err_valuable)
+  }
+
+  #[test]
+  fn test_err_valuable_info() -> Result<(), TestError> {
+    #[instrument(err(Valuable, level = "info"))]
+    fn err_valuable_info() -> Result<u8, String> {
+      Err("Info-Valuable".to_owned())
+    }
+    check_event("err_valuable_info", error_field("Info-Valuable"), Level::INFO, err_valuable_info)
+  }
+}

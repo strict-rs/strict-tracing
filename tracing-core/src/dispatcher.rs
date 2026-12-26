@@ -1029,13 +1029,26 @@ impl Drop for DefaultGuard {
 #[cfg(test)]
 mod test {
   #[cfg(feature = "std")]
+  use alloc::boxed::Box;
+  #[cfg(feature = "std")]
   use alloc::sync::Arc;
   #[cfg(feature = "std")]
+  use alloc::vec::Vec;
+  #[cfg(feature = "std")]
   use core::num::NonZeroU64;
+  #[cfg(feature = "std")]
+  use core::ptr;
+  #[cfg(feature = "std")]
+  use std::io;
   #[cfg(feature = "std")]
   use std::sync::atomic::AtomicUsize;
   #[cfg(feature = "std")]
   use std::sync::atomic::Ordering;
+  #[cfg(feature = "std")]
+  use std::thread;
+
+  #[cfg(feature = "std")]
+  use parking_lot::Mutex;
 
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
@@ -1043,7 +1056,7 @@ mod test {
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
-    /// Retains the native countcomparison failure.
+    /// Retains both compared counts.
     #[error(transparent)]
     CountComparison(#[from] strict_test_support::ComparisonFailure<usize, usize>),
     /// Retains the native subscriber failure.
@@ -1052,6 +1065,14 @@ mod test {
     /// The subscriber could not be registered as a dispatcher.
     #[error(transparent)]
     Registration(#[from] SubscriberError),
+    /// The thread registering the second dispatcher could not start.
+    #[cfg(feature = "std")]
+    #[error(transparent)]
+    Spawn(#[from] io::Error),
+    /// The registration thread unwound with its original payload.
+    #[cfg(feature = "std")]
+    #[error("dispatcher registration thread panicked: {0:?}")]
+    Panic(Box<dyn Any + Send>),
   }
 
   use strict_test_support::ensure;
@@ -1261,7 +1282,8 @@ mod test {
   #[derive(Default)]
   struct DispatchCallCounts {
     register_callsite:   AtomicUsize,
-    max_level_hint:      AtomicUsize,
+    /// Each registration queries all live subscribers on the registering thread.
+    hint_queries:        Mutex<Vec<thread::ThreadId>>,
     new_span:            AtomicUsize,
     record:              AtomicUsize,
     record_follows_from: AtomicUsize,
@@ -1276,19 +1298,30 @@ mod test {
   }
 
   #[cfg(feature = "std")]
+  impl DispatchCallCounts {
+    /// Count only queries issued by the operation's thread during the subscriber's lifetime.
+    fn hint_count(&self, caller: thread::ThreadId) -> usize {
+      self.hint_queries.lock().iter().filter(|&&id| id == caller).count()
+    }
+  }
+
+  #[cfg(feature = "std")]
   struct CountingSubscriber {
     calls: Arc<DispatchCallCounts>,
   }
 
   #[cfg(feature = "std")]
   impl Subscriber for CountingSubscriber {
-    fn register_callsite(&self, _: &'static Metadata<'static>) -> SubscriberResult<Interest> {
-      let _previous = self.calls.register_callsite.fetch_add(1, Ordering::Relaxed);
+    fn register_callsite(&self, metadata: &'static Metadata<'static>) -> SubscriberResult<Interest> {
+      // Registering this subscriber can also replay other tests' cached callsites.
+      if ptr::eq(metadata, &raw const TEST_META) {
+        let _previous = self.calls.register_callsite.fetch_add(1, Ordering::Relaxed);
+      }
       Ok(Interest::always())
     }
 
     fn max_level_hint(&self) -> Option<LevelFilter> {
-      let _previous = self.calls.max_level_hint.fetch_add(1, Ordering::Relaxed);
+      self.calls.hint_queries.lock().push(thread::current().id());
       Some(LevelFilter::DEBUG)
     }
 
@@ -1355,6 +1388,14 @@ mod test {
     let dispatch = Dispatch::new(CountingSubscriber {
       calls: Arc::clone(&calls)
     })?;
+    let caller = thread::current().id();
+    ensure_eq(calls.hint_count(caller), 1, "registration queries the new subscriber once").map(drop)?;
+
+    let worker = thread::Builder::new().spawn(|| Dispatch::new(NoSubscriber::default()))?;
+    let other = worker.thread().id();
+    let _peer = worker.join().map_err(TestError::Panic)??;
+    ensure_eq(calls.hint_count(other), 1, "another registration queries this live subscriber once").map(drop)?;
+
     let id = span::Id::from_non_zero_u64(NonZeroU64::MIN);
     let values = TEST_META.fields().value_set(&[]);
     let attrs = span::Attributes::new(&TEST_META, &values);
@@ -1381,7 +1422,7 @@ mod test {
     )
     .map(drop)?;
     ensure_eq(
-      calls.max_level_hint.load(Ordering::Relaxed),
+      calls.hint_count(caller),
       2,
       "max-level hint is queried during registration and explicit forwarding",
     )

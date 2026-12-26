@@ -29,17 +29,16 @@
 
 ## Overview
 
-`tracing` is a framework for instrumenting Rust programs to collect
-structured, event-based diagnostic information. `tracing` is maintained by the
-Tokio project, but does _not_ require the `tokio` runtime to be used.
+`tracing` collects structured events and spans in Rust programs with or without the Tokio runtime. This fork adds fallible subscriber registration, typed failure reporting, and a separate `Observer` role for components that record events without filtering them.
 
-### Branch set-up
+### Choose a package family
 
-- [`main`](https://github.com/tokio-rs/tracing/tree/main) - Default branch, crates.io releases are done from this branch. This was previously the
-  `v0.1.x` branch.
-- [`v0.2.x`](https://github.com/tokio-rs/tracing/tree/v0.2.x) - Branch containing the as-yet unreleased 0.2 version of `tracing-core`, `tracing`, and
-  all the other tracing crates that depend on these versions. This was previously the `master`
-  branch.
+| Branch | Registry | Subscriber contract |
+|---|---|---|
+| `strict` | `cargo-strict` | Use the `0.5` packages together. Handle registration errors before emitting events. |
+| `upgrade` | `cargo-upgrade` | Use the upstream-compatible family with each crate's own version. |
+
+Configure the selected registry in Cargo before resolving dependencies. Use one source for the runtime, core, subscriber, and integration crates. A subscriber compiled against a different copy of `tracing-core` cannot receive the runtime's events. The crates.io badges and docs.rs links refer to the [upstream project](https://github.com/tokio-rs/tracing).
 
 ## Usage
 
@@ -57,8 +56,8 @@ To use `tracing-subscriber`, add the following to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-tracing = "0.1"
-tracing-subscriber = "0.3"
+tracing = { version = "0.5.0", registry = "cargo-strict" }
+tracing-subscriber = { version = "0.5.0", registry = "cargo-strict" }
 ```
 
 Then create and install a `Subscriber`, for example using [`try_init()`]:
@@ -69,7 +68,7 @@ use tracing::info;
 use tracing_subscriber;
 
 fn main() -> Result<(), Box<dyn Error + Send + Sync + 'static>> {
-    // install global subscriber configured based on RUST_LOG envvar.
+    // Install the process-wide formatter before emitting the first event.
     tracing_subscriber::fmt().try_init()?;
 
     let number_of_yaks = 3;
@@ -86,10 +85,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync + 'static>> {
 }
 ```
 
-Using `try_init()` calls [`set_global_default()`] and returns an error if a
-global subscriber has already been installed. Once installed successfully, this
-subscriber will be used as the default in all threads for the remainder of the
-duration of the program, similar to how loggers work in the `log` crate.
+`try_init()` returns an error if registration fails or a global default is already installed. A registration failure leaves the previous default intact. Once [`set_global_default()`] succeeds, all threads use that subscriber unless they have a thread-local override.
 
 [tracing-subscriber-docs]: https://docs.rs/tracing-subscriber/
 [fmt]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/index.html
@@ -199,7 +195,7 @@ pub fn shave_all(yaks: usize) -> usize {
 
 ```toml
 [dependencies]
-tracing = "0.1"
+tracing = { version = "0.5.0", registry = "cargo-strict" }
 ```
 
 Note: Libraries should *NOT* install a subscriber by using a method that calls
@@ -267,17 +263,7 @@ attachment that `Future::instrument` does.
 
 ## Supported Rust Versions
 
-Tracing is built against the latest stable release. The minimum supported
-version is 1.100. The current Tracing version is not guaranteed to build on Rust
-versions earlier than the minimum supported version.
-
-Tracing follows the same compiler support policies as the rest of the Tokio
-project. The current stable Rust compiler and the three most recent minor
-versions before it will always be supported. For example, if the current stable
-compiler version is 1.69, the minimum supported version will not be increased
-past 1.66, three minor versions prior. Increasing the minimum supported compiler
-version is not considered a semver breaking change as long as doing so complies
-with this policy.
+The strict workspace uses Rust 2024 and requires Rust `1.100` or newer. Use stable Rust for the libraries and nightly Rust for the `docsrs` documentation builds.
 
 ## Getting Help
 
@@ -319,6 +305,8 @@ The crates included as part of Tracing are:
 * [`tracing-attributes`]: Procedural macro attributes for automatically
     instrumenting functions. ([crates.io][attr-crates]|[docs][attr-docs])
 
+* [`tracing-attributes-internal`](tracing-attributes-internal): Parse and expand `#[instrument]` for the exactly matched attribute crate.
+
 * [`tracing-log`]: Compatibility with the `log` crate (unstable).
 
 * [`tracing-serde`]: A compatibility layer for serializing trace data with
@@ -329,6 +317,8 @@ The crates included as part of Tracing are:
   ([crates.io][sub-crates]|[docs][sub-docs])
 
 * [`tracing-tower`]: Compatibility with the `tower` ecosystem (unstable).
+
+* [`tracing-mock`](tracing-mock): Check event delivery, span relationships, and field values in tests. The private [`tracing-test`](tracing-test) crate supplies workspace-only fixtures.
 
 * [`tracing-appender`]: Utilities for outputting tracing data, including a file appender
    and non-blocking writer. ([crates.io][app-crates]|[docs][app-docs])

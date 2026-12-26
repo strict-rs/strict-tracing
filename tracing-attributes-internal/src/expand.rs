@@ -9,9 +9,11 @@
 
 use std::iter;
 
+use proc_macro2::Span;
 use proc_macro2::TokenStream;
 use quote::ToTokens;
 use quote::TokenStreamExt as _;
+use quote::format_ident;
 use quote::quote;
 use quote::quote_spanned;
 use syn::Expr;
@@ -116,8 +118,11 @@ pub fn gen_function<B: ToTokens>(
           ::tracing::__macro_support::Option::None => {}
       }
   };
+  let (signature_inputs, bindings) = instrumented_inputs(params, asyncness.is_some());
+  let rebindings = &bindings.body;
   let wrapped_block = quote! {
       {
+          #rebindings
           #fake_return_edge
           { #block }
       }
@@ -126,7 +131,7 @@ pub fn gen_function<B: ToTokens>(
   let body = gen_block(
     &wrapped_block,
     params,
-    asyncness.is_some(),
+    asyncness.as_ref().map(|_| &bindings),
     args,
     instrumented_function_name,
     self_type,
@@ -139,7 +144,7 @@ pub fn gen_function<B: ToTokens>(
   );
 
   paren_token.surround(&mut result, |tokens| {
-    params.to_tokens(tokens);
+    tokens.extend(signature_inputs);
     variadic.to_tokens(tokens);
   });
 
@@ -155,11 +160,64 @@ pub fn gen_function<B: ToTokens>(
   result
 }
 
+/// Keep argument names in two disjoint scopes. Span fields observe the original input,
+/// and the future owns a mutable local whose lifetime can be shorter than the argument's.
+#[derive(Default)]
+struct AsyncBindings {
+  /// Declare the captures passed from span creation to the future.
+  captures: TokenStream,
+  /// Bind the user's names for default fields, custom expressions, and parent selection.
+  fields:   TokenStream,
+  /// Transfer the original values after the span and its causal links are established.
+  transfer: TokenStream,
+  /// Give each mutable binding its original name inside the future.
+  body:     TokenStream,
+}
+
+/// Keep receivers, reference patterns, subpatterns, and synchronous arguments intact.
+#[allow(
+  clippy::single_call_fn,
+  reason = "the signature and async body must agree on the same set of mutable bindings"
+)]
+fn instrumented_inputs(inputs: &Punctuated<FnArg, Token![,]>, is_async: bool) -> (TokenStream, AsyncBindings) {
+  let mut signature = TokenStream::new();
+  let mut bindings = AsyncBindings::default();
+  for (index, pair) in inputs.pairs().enumerate() {
+    let argument = *pair.value();
+    if is_async
+      && let FnArg::Typed(ref typed) = *argument
+      && let Pat::Ident(PatIdent {
+        ref attrs,
+        by_ref: None,
+        mutability: Some(mutable),
+        ref ident,
+        subpat: None,
+      }) = *typed.pat
+    {
+      let parameter_attrs = &typed.attrs;
+      let colon = typed.colon_token;
+      let ty = &typed.ty;
+      let parameter = format_ident!("__tracing_parameter_{index}", span = Span::mixed_site());
+      let capture = format_ident!("__tracing_capture_{index}", span = Span::mixed_site());
+      let conditions: Vec<_> = parameter_attrs.iter().filter(|attr| attr.path().is_ident("cfg")).collect();
+      signature.extend(quote!(#(#parameter_attrs)* #(#attrs)* #parameter #colon #ty));
+      bindings.captures.extend(quote!(#(#conditions)* let #capture;));
+      bindings.fields.extend(quote!(#(#conditions)* let #ident = #parameter;));
+      bindings.transfer.extend(quote!(#(#conditions)* { #capture = #ident; }));
+      bindings.body.extend(quote!(#(#conditions)* let #mutable #ident = #capture;));
+    } else {
+      argument.to_tokens(&mut signature);
+    }
+    pair.punct().to_tokens(&mut signature);
+  }
+  (signature, bindings)
+}
+
 /// Instrument a block
 fn gen_block<B: ToTokens>(
   block: &B,
   params: &Punctuated<FnArg, Token![,]>,
-  async_context: bool,
+  async_bindings: Option<&AsyncBindings>,
   mut args: InstrumentArgs,
   instrumented_function_name: &str,
   self_type: Option<&TypePath>,
@@ -183,8 +241,8 @@ fn gen_block<B: ToTokens>(
   let target = args.target();
   let (err_event, ret_event) = gen_events(&args, &target, &args_level);
 
-  if async_context {
-    return gen_async_block(block, &span_tokens, &follows_from_tokens, err_event, ret_event);
+  if let Some(bindings) = async_bindings {
+    return gen_async_block(block, &span_tokens, &follows_from_tokens, bindings, err_event, ret_event);
   }
 
   gen_sync_block(block, &span_tokens, &follows_from_tokens, &level, err_event, ret_event)
@@ -361,6 +419,10 @@ fn gen_events(args: &InstrumentArgs, target: &TokenStream, args_level: &Level) -
     match event_args.mode {
       FormatMode::Default | FormatMode::Display => quote!(::tracing::event!(target: #target, #level_tokens, error = %__tracing_attr_error)),
       FormatMode::Debug => quote!(::tracing::event!(target: #target, #level_tokens, error = ?__tracing_attr_error)),
+      #[cfg(all(tracing_unstable, feature = "valuable"))]
+      FormatMode::Valuable => {
+        quote!(::tracing::event!(target: #target, #level_tokens, error = ::tracing::field::valuable(&__tracing_attr_error)))
+      }
     }
   });
 
@@ -369,6 +431,10 @@ fn gen_events(args: &InstrumentArgs, target: &TokenStream, args_level: &Level) -
     match event_args.mode {
       FormatMode::Display => quote!(::tracing::event!(target: #target, #level_tokens, return = %__tracing_attr_return)),
       FormatMode::Default | FormatMode::Debug => quote!(::tracing::event!(target: #target, #level_tokens, return = ?__tracing_attr_return)),
+      #[cfg(all(tracing_unstable, feature = "valuable"))]
+      FormatMode::Valuable => {
+        quote!(::tracing::event!(target: #target, #level_tokens, return = ::tracing::field::valuable(&__tracing_attr_return)))
+      }
     }
   });
 
@@ -384,6 +450,7 @@ fn gen_async_block<B: ToTokens>(
   block: &B,
   span_tokens: &TokenStream,
   follows_from_tokens: &TokenStream,
+  bindings: &AsyncBindings,
   err_event: Option<TokenStream>,
   ret_event: Option<TokenStream>,
 ) -> TokenStream {
@@ -426,11 +493,24 @@ fn gen_async_block<B: ToTokens>(
     ),
   };
 
+  let captures = &bindings.captures;
+  let fields = &bindings.fields;
+  let transfer = &bindings.transfer;
   quote!(
-      let __tracing_attr_span = #span_tokens;
+      #captures
+      let __tracing_attr_span;
+      let __tracing_attr_enabled;
+      {
+          #fields
+          __tracing_attr_span = #span_tokens;
+          __tracing_attr_enabled = !__tracing_attr_span.is_disabled();
+          if __tracing_attr_enabled {
+              #follows_from_tokens
+          }
+          #transfer
+      }
       let __tracing_instrument_future = #instrumented_future;
-      if !__tracing_attr_span.is_disabled() {
-          #follows_from_tokens
+      if __tracing_attr_enabled {
           ::tracing::Instrument::instrument(
               __tracing_instrument_future,
               __tracing_attr_span
@@ -468,7 +548,7 @@ fn gen_sync_block<B: ToTokens>(
       // regression in case the level is enabled.
       let __tracing_attr_span;
       let __tracing_attr_guard;
-      if ::tracing::level_enabled!(#level) || ::tracing::if_log_enabled!(#level, {true} else {false}) {
+      if ::tracing::__macro_support::is_level_enabled(#level) || ::tracing::__macro_support::is_log_enabled(#level) {
           __tracing_attr_span = #span_tokens;
           #follows_from_tokens
           __tracing_attr_guard = __tracing_attr_span.enter();
@@ -816,7 +896,7 @@ impl<'block> AsyncInfo<'block> {
         let instrumented_block = gen_block(
           &async_expr.block,
           &input.sig.inputs,
-          true,
+          Some(&AsyncBindings::default()),
           args.clone(),
           instrumented_function_name,
           None,
@@ -958,9 +1038,9 @@ struct ImplTraitEraser;
 
 impl VisitMut for ImplTraitEraser {
   fn visit_type_mut(&mut self, field_type: &mut Type) {
-    if let Type::ImplTrait(..) = *field_type {
+    if let Type::ImplTrait(ref opaque) = *field_type {
       *field_type = Type::Infer(TypeInfer {
-        attrs:            Vec::new(),
+        attrs:            opaque.attrs.clone(),
         underscore_token: Token![_](field_type.span()),
       });
     } else {

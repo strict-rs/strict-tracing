@@ -13,11 +13,12 @@ See `tracing-attributes-internal/AGENTS.md` for the parsing/expansion internals 
 ## Features
 
 - `async-await` — a no-op kept only for backwards compatibility (`# This feature flag is no longer necessary`). Don't add logic behind it.
+- Forward `valuable` to the exact matching `tracing-attributes-internal` package. Structured `ret(Valuable)` and `err(Valuable)` require both the feature and `tracing_unstable`.
 
 ## Testing & benches
 
 - Behavioral tests live in `tests/` and assert exact span/event/field output via `tracing-mock` (workspace dev-dep), with `tracing-test` supplying `PollN`/`block_on_future` for the async cases: `async_fn`, `err`, `ret`, `fields`, `levels`, `parents`, `follows_from`, `names`, `targets`, `destructuring`, `dead_code`, `instrument`. Run one with plain cargo: `cargo test -p tracing-attributes --test instrument`. They exercise the macro surface, so they stay in this crate; the argument-parsing unit tests (duplicate-guard dual-polarity cases) live in `tracing-attributes-internal` next to the code they cover.
-- UI / compile-fail tests: `tests/ui.rs` drives `trybuild` over `tests/ui/pass/*.rs` and `tests/ui/fail/*.rs` (current fail fixtures: `async_instrument`, `const_instrument`, `unused_instrumented_fn`; pass: `crate_named_core`, `result_variant_shadowing`, `type_shadowing`, `unsafe_async_fn`). Both test fns are gated `#[rustversion::stable]`, so they are skipped on beta/nightly — `.stderr` fixtures are stable-pinned by design. Editing any `tests/ui/**/*.stderr` requires the forked `strict-trybuild` git dep to resolve (see root `AGENTS.md`).
+- Keep `tests/ui/pass/*.rs` and `tests/ui/fail/*.rs` on one `trybuild::TestCases` in the stable-only `tests/ui.rs` test. Call `run()` once and propagate its typed failure. Separate processes can overwrite each other's generated binary declarations. Check the accepted `target_with_parent` case alongside the rejected `duplicate_args` case.
 - No benches in this crate.
 
 ## Gotchas

@@ -1,5 +1,6 @@
 [package]
 name = "tracing-examples"
+authors.workspace = true
 version.workspace = true
 publish = false
 edition = { workspace = true }

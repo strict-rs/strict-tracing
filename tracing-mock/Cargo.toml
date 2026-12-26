@@ -1,6 +1,7 @@
 [package]
 name = "tracing-mock"
-publish = ["strict"]
+publish = ["cargo-strict"]
+include.workspace = true
 version.workspace = true
 authors = [
     "Eliza Weisman <eliza@buoyant.io>",

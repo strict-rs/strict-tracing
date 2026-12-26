@@ -64,7 +64,7 @@ pub fn shave_all(yaks: usize) -> usize {
 
 ```toml
 [dependencies]
-tracing = "0.1"
+tracing = { version = "0.5.0", registry = "cargo-strict" }
 ```
 
 Note: Libraries should *NOT* install a subscriber by using a method that calls

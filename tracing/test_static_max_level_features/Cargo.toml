@@ -10,13 +10,14 @@ edition = "2024"
 rust-version = "1.100"
 
 [patch.crates-io]
-proc-macro2 = { version = "=1.0.108", registry = "strict" }
-quote = { version = "=1.0.48", registry = "strict" }
-syn = { version = "=3.0.11", registry = "strict" }
+proc-macro2 = { version = "1.0.111", registry = "cargo-upgrade" }
+quote = { version = "1.0.50", registry = "cargo-upgrade" }
+syn = { version = "3.0.13", registry = "cargo-upgrade" }
+thiserror = { version = "2.1.2", registry = "cargo-strict" }
 
 [package]
 name = "test_static_max_level_features"
-version = "0.1.0"
+version = "0.1.2"
 publish = false
 edition.workspace = true
 rust-version.workspace = true
@@ -26,6 +27,7 @@ path = ".."
 features = ["max_level_debug", "release_max_level_info"]
 
 [dev-dependencies]
+strict-test-support = { version = "0.5.4", registry = "cargo-strict" }
 tokio-test = "0.4.6"
 tracing-test = { path = "../../tracing-test" }
 

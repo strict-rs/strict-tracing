@@ -6,25 +6,25 @@
 
 Writers for logging events and spans
 
-[![Crates.io][crates-badge]][crates-url]
-[![Documentation][docs-badge]][docs-url]
-[![Documentation (v0.2.x)][docs-v0.2.x-badge]][docs-v0.2.x-url]
+[![Upstream on crates.io][crates-badge]][crates-url]
+[![Upstream documentation][docs-badge]][docs-url]
+[![Upstream documentation (v0.2.x)][docs-v0.2.x-badge]][docs-v0.2.x-url]
 [![MIT licensed][mit-badge]][mit-url]
 [![Build Status][actions-badge]][actions-url]
 [![Discord chat][discord-badge]][discord-url]
 
-[Documentation][docs-url] | [Chat][discord-url]
+[Upstream documentation][docs-url] | [Chat][discord-url]
 
 [crates-badge]: https://img.shields.io/crates/v/tracing-appender.svg
-[crates-url]: https://crates.io/crates/tracing-appender/0.2.5
+[crates-url]: https://crates.io/crates/tracing-appender/0.2.6
 [docs-badge]: https://docs.rs/tracing-appender/badge.svg
-[docs-url]: https://docs.rs/tracing-appender/0.2.5
+[docs-url]: https://docs.rs/tracing-appender/0.2.6
 [docs-v0.2.x-badge]: https://img.shields.io/badge/docs-v0.2.x-blue
 [docs-v0.2.x-url]: https://docs.rs/tracing-appender/
 [mit-badge]: https://img.shields.io/badge/license-MIT-blue.svg
-[mit-url]: ../LICENSE
+[mit-url]: LICENSE
 [actions-badge]: https://github.com/strict-rs/strict-tracing/actions/workflows/ci.yml/badge.svg
-[actions-url]:https://github.com/strict-rs/strict-tracing/actions/workflows/ci.yml
+[actions-url]: https://github.com/strict-rs/strict-tracing/actions/workflows/ci.yml
 [discord-badge]: https://img.shields.io/discord/500028886025895936?logo=discord&label=discord&logoColor=white
 [discord-url]: https://discord.gg/EeF3cQw
 
@@ -44,7 +44,7 @@ that can be used with _or_ without the non-blocking writer.
 
 Add the following to your `Cargo.toml`:
 ```toml
-tracing-appender = "0.2"
+tracing-appender = { version = "0.5.0", registry = "cargo-strict" }
 ```
 
 This crate can be used in a few ways to record spans/events:
@@ -159,17 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>> {
 
 ## Supported Rust Versions
 
-`tracing-appender` is built against the latest stable release. The minimum supported
-version is 1.100. The current `tracing-appender` version is not guaranteed to build on
-Rust versions earlier than the minimum supported version.
-
-Tracing follows the same compiler support policies as the rest of the Tokio
-project. The current stable Rust compiler and the three most recent minor
-versions before it will always be supported. For example, if the current
-stable compiler version is 1.69, the minimum supported version will not be
-increased past 1.66, three minor versions prior. Increasing the minimum
-supported compiler version is not considered a semver breaking change as
-long as doing so complies with this policy.
+The strict release line uses Rust 2024 and requires Rust `1.100` or newer.
 
 ## License
 

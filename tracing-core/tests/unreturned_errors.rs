@@ -3,6 +3,7 @@
 
 #[cfg(test)]
 mod tests {
+  use parking_lot::Mutex;
   use strict_test_support::ensure;
   use strict_test_support::ensure_eq;
   use tracing_core::Dispatch;
@@ -22,6 +23,10 @@ mod tests {
   use tracing_core::test_util::FailingSubscriber;
   use tracing_core::test_util::NoOpSubscriber;
   use tracing_core::test_util::Primary;
+
+  /// Interest combines every live dispatcher in this process, even for a thread-local default.
+  /// Hold this guard until the scenario's dispatchers have all been dropped.
+  static DISPATCHERS: Mutex<()> = Mutex::new(());
 
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
@@ -67,6 +72,7 @@ mod tests {
 
   #[test]
   fn dispatching_an_event_reports_the_error_its_subscriber_returned() -> Result<(), TestError> {
+    let _registry = DISPATCHERS.lock();
     let meta = ANSWERED_CALLSITE.metadata();
     let values = meta.fields().value_set(&[]);
 
@@ -90,6 +96,7 @@ mod tests {
 
   #[test]
   fn a_callsite_whose_registration_failed_is_asked_again_at_each_use() -> Result<(), TestError> {
+    let _registry = DISPATCHERS.lock();
     let failing = Dispatch::new(FailingSubscriber::new([Operation::RegisterCallsite]))?;
     let before = dispatcher::unreturned_count(Operation::RegisterCallsite);
     let interest = dispatcher::with_default(&failing, || UNANSWERED_CALLSITE.interest());
@@ -108,6 +115,7 @@ mod tests {
 
   #[test]
   fn a_callsite_whose_registration_succeeded_caches_the_answer() -> Result<(), TestError> {
+    let _registry = DISPATCHERS.lock();
     let working = Dispatch::new(FailingSubscriber::new([Operation::Event]))?;
     let interest = dispatcher::with_default(&working, || ANSWERED_CALLSITE.interest());
     ensure(interest.is_always(), "a callsite whose subscriber answered keeps that answer")

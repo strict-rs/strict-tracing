@@ -6,14 +6,14 @@
 
 Utilities for testing [`tracing`] and crates that uses it.
 
-[![Crates.io][crates-badge]][crates-url]
-[![Documentation][docs-badge]][docs-url]
-[![Documentation (v0.2.x)][docs-v0.2.x-badge]][docs-v0.2.x-url]
+[![Upstream on crates.io][crates-badge]][crates-url]
+[![Upstream documentation][docs-badge]][docs-url]
+[![Upstream documentation (v0.2.x)][docs-v0.2.x-badge]][docs-v0.2.x-url]
 [![MIT licensed][mit-badge]][mit-url]
 [![Build Status][actions-badge]][actions-url]
 [![Discord chat][discord-badge]][discord-url]
 
-[Documentation][docs-v0.2.x-url] | [Chat][discord-url]
+[Upstream documentation][docs-v0.2.x-url] | [Chat][discord-url]
 
 [crates-badge]: https://img.shields.io/crates/v/tracing-mock.svg
 [crates-url]: https://crates.io/crates/tracing-mock/0.1.0-beta.3
@@ -22,9 +22,9 @@ Utilities for testing [`tracing`] and crates that uses it.
 [docs-v0.2.x-badge]: https://img.shields.io/badge/docs-v0.2.x-blue
 [docs-v0.2.x-url]: https://tracing.rs/tracing_mock
 [mit-badge]: https://img.shields.io/badge/license-MIT-blue.svg
-[mit-url]: https://github.com/tokio-rs/tracing/blog/main/tracing-mock/LICENSE
+[mit-url]: LICENSE
 [actions-badge]: https://github.com/strict-rs/strict-tracing/actions/workflows/ci.yml/badge.svg
-[actions-url]:https://github.com/strict-rs/strict-tracing/actions/workflows/ci.yml
+[actions-url]: https://github.com/strict-rs/strict-tracing/actions/workflows/ci.yml
 [discord-badge]: https://img.shields.io/discord/500028886025895936?logo=discord&label=discord&logoColor=white
 [discord-url]: https://discord.gg/EeF3cQw
 
@@ -49,15 +49,13 @@ allows asserting on the order and contents of [spans][tracing-spans] and
 To get started with `tracing-mock`, check the documentation in the
 [`subscriber`][mock-subscriber-mod] module and [`MockSubscriber`] struct.
 
-While `tracing-mock` is in beta, it is recommended that an exact version is
-specified in the cargo manifest. Otherwise, `cargo update` will take the latest
-beta version, which may contain breaking changes compared to previous betas.
-
-To do so, add the following to `Cargo.toml`:
+Use the same registry as the instrumented code so the mock and runtime share one dispatcher. For the strict family, add these test dependencies to `Cargo.toml`.
 
 ```toml
-[dependencies]
-tracing-mock = "= 0.1.0-beta.3"
+[dev-dependencies]
+tracing = { version = "0.5.0", registry = "cargo-strict" }
+tracing-core = { version = "0.5.0", registry = "cargo-strict" }
+tracing-mock = { version = "0.5.0", registry = "cargo-strict" }
 ```
 
 [tracing-spans]: https://docs.rs/tracing/0.1/tracing/#spans
@@ -159,17 +157,7 @@ fn main() -> Result<(), tracing_core::subscriber::SubscriberError> {
 
 ## Supported Rust Versions
 
-Tracing is built against the latest stable release. The minimum supported
-version is 1.100. The current Tracing version is not guaranteed to build on Rust
-versions earlier than the minimum supported version.
-
-Tracing follows the same compiler support policies as the rest of the Tokio
-project. The current stable Rust compiler and the three most recent minor
-versions before it will always be supported. For example, if the current stable
-compiler version is 1.69, the minimum supported version will not be increased
-past 1.66, three minor versions prior. Increasing the minimum supported compiler
-version is not considered a semver breaking change as long as doing so complies
-with this policy.
+The strict release line uses Rust 2024 and requires Rust `1.100` or newer.
 
 ## License
 

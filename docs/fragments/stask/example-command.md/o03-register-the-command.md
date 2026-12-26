@@ -61,7 +61,7 @@ pub fn commands() -> Result<ExtensionCommandSet, RegistrationError> {
   .map_err(|error| RegistrationError::Parser(Box::new(error)))?;
 
   template_stask::registry(
-    "repository extensions",
+    "strict-tracing extensions",
     vec![release_notes],
     |command, context| match command {
       ProjectCommand::ReleaseNotes(ReleaseNotes {

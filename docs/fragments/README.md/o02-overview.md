@@ -1,5 +1,3 @@
 ## Overview
 
-`tracing` is a framework for instrumenting Rust programs to collect
-structured, event-based diagnostic information. `tracing` is maintained by the
-Tokio project, but does _not_ require the `tokio` runtime to be used.
+`tracing` collects structured events and spans in Rust programs with or without the Tokio runtime. This fork adds fallible subscriber registration, typed failure reporting, and a separate `Observer` role for components that record events without filtering them.
