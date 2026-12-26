@@ -1,3 +1,10 @@
+# 0.3.27
+
+### Fixed
+
+- Use the caller's compatible crates.io Chrono provider for the optional local and UTC formatters. Select the upgrade implementation through the workspace patch.
+- Replace generated JSON span error sources when the recorded value changes. Preserve explicitly declared fields with the same name.
+
 # 0.3.24 (December 14, 2026)
 
 ### Added

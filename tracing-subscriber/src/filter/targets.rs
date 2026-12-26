@@ -123,15 +123,16 @@ use tracing_core::{Interest, Level, Metadata, Subscriber};
 /// use std::{sync::Arc, fs::File};
 /// # fn docs() -> Result<(), Box<dyn std::error::Error>> {
 ///
-/// // A layer that logs events to stdout using the human-readable "pretty"
-/// // format.
-/// let stdout_log = fmt::layer().pretty();
+/// // Use the pretty formatter on stdout when available.
+/// let stdout_log = fmt::layer();
+/// #[cfg(feature = "ansi")]
+/// let stdout_log = stdout_log.pretty();
 ///
-/// // A layer that logs events to a file, using the JSON format.
+/// // Write to a file, using JSON when available.
 /// let file = File::create("debug_log.json")?;
-/// let debug_log = fmt::layer()
-///     .with_writer(Arc::new(file))
-///     .json();
+/// let debug_log = fmt::layer().with_writer(Arc::new(file));
+/// #[cfg(feature = "json")]
+/// let debug_log = debug_log.json();
 ///
 /// tracing_subscriber::registry()
 ///     // Only log INFO and above to stdout, unless the span or event

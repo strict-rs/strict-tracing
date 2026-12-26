@@ -309,6 +309,8 @@ where
 /// [`tracing`]: https://docs.rs/tracing/latest/tracing/
 pub struct Writer<'writer> {
     writer: &'writer mut dyn fmt::Write,
+    #[cfg(feature = "json")]
+    declared: Option<&'static field::FieldSet>,
     // TODO(eliza): add ANSI support
     is_ansi: bool,
     ansi_sanitization: bool,
@@ -443,9 +445,16 @@ impl<'writer> Writer<'writer> {
     pub fn new(writer: &'writer mut impl fmt::Write) -> Self {
         Self {
             writer: writer as &mut dyn fmt::Write,
+            #[cfg(feature = "json")]
+            declared: None,
             is_ansi: false,
             ansi_sanitization: true,
         }
+    }
+
+    #[cfg(feature = "json")]
+    pub(in crate::fmt) fn with_declared_fields(self, declared: Option<&'static field::FieldSet>) -> Self {
+        Self { declared, ..self }
     }
 
     // TODO(eliza): consider making this a public API?
@@ -469,6 +478,8 @@ impl<'writer> Writer<'writer> {
         let is_ansi = self.is_ansi;
         let ansi_sanitization = self.ansi_sanitization;
         Writer {
+            #[cfg(feature = "json")]
+            declared: self.declared,
             writer: self as &mut dyn fmt::Write,
             is_ansi,
             ansi_sanitization,
@@ -1894,7 +1905,7 @@ pub(super) mod test {
     use super::*;
 
     use regex::Regex;
-    use std::{fmt, path::Path};
+    use std::fmt;
 
     pub(crate) struct MockTime;
     impl FormatTime for MockTime {
@@ -1962,6 +1973,7 @@ pub(super) mod test {
         assert_info_hello(subscriber, make_writer, "hello\n")
     }
 
+    #[cfg(feature = "ansi")]
     fn test_ansi<T>(
         is_ansi: bool,
         expected: &str,
@@ -1984,10 +1996,10 @@ pub(super) mod test {
         builder: crate::fmt::SubscriberBuilder<DefaultFields, Format<T>>,
     ) where
         Format<T, MockTime>: FormatEvent<crate::Registry, DefaultFields>,
-        T: Send + Sync,
+        T: Send + Sync + 'static,
     {
         let make_writer = MockMakeWriter::default();
-        let subscriber = builder.with_writer(make_writer).with_timer(MockTime);
+        let subscriber = builder.with_writer(make_writer.clone()).with_timer(MockTime);
         run_test(subscriber, make_writer, expected)
     }
 
@@ -2020,10 +2032,7 @@ pub(super) mod test {
 
         let expected = Regex::new(&format!(
             "^fake time tracing_subscriber::fmt::format::test: {}:[0-9]+: hello\n$",
-            current_path()
-                // if we're on Windows, the path might contain backslashes, which
-                // have to be escaped before compiling the regex.
-                .replace('\\', "\\\\")
+            regex::escape(file!())
         ))
         .unwrap();
         let _default = set_default(&subscriber.into());
@@ -2062,7 +2071,7 @@ pub(super) mod test {
             .with_timer(MockTime);
         let expected = &format!(
             "fake time tracing_subscriber::fmt::format::test: {}: hello\n",
-            current_path(),
+            file!(),
         );
         assert_info_hello(subscriber, make_writer, expected);
     }
@@ -2081,6 +2090,7 @@ pub(super) mod test {
         assert_info_hello_ignore_numeric(subscriber, make_writer, expected);
     }
 
+    #[cfg(feature = "ansi")]
     #[test]
     fn pretty_default() {
         let make_writer = MockMakeWriter::default();
@@ -2319,6 +2329,7 @@ pub(super) mod test {
         }
     }
 
+    #[cfg(feature = "ansi")]
     mod pretty {
         use super::*;
 
@@ -2387,15 +2398,4 @@ pub(super) mod test {
         assert!(f.contains(FmtSpan::CLOSE));
     }
 
-    /// Returns the test's module path.
-    fn current_path() -> String {
-        Path::new("tracing-subscriber")
-            .join("src")
-            .join("fmt")
-            .join("format")
-            .join("mod.rs")
-            .to_str()
-            .expect("path must not contain invalid unicode")
-            .to_owned()
-    }
 }

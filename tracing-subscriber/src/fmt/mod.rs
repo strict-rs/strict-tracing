@@ -138,13 +138,18 @@
 //!
 //! ## Filters
 //!
-//! If you want to filter the `tracing` `Events` based on environment
-//! variables, you can use the [`EnvFilter`] as follows:
+//! Enable `env-filter` to use [`EnvFilter`] for directives in `RUST_LOG`.
+//! For simple target and level directives, you can also parse [`crate::filter::Targets`].
 //!
 //! ```rust
-//! use tracing_subscriber::EnvFilter;
+//! #[cfg(feature = "env-filter")]
+//! let filter = tracing_subscriber::EnvFilter::from_default_env();
 //!
-//! let filter = EnvFilter::from_default_env();
+//! #[cfg(not(feature = "env-filter"))]
+//! let filter = std::env::var("RUST_LOG").unwrap_or_default()
+//!     .parse::<tracing_subscriber::filter::Targets>()
+//!     .unwrap_or_default();
+//! # drop(filter);
 //! ```
 //!
 //! As mentioned above, the [`EnvFilter`] allows `Span`s and `Event`s to
@@ -172,17 +177,22 @@
 //!
 //! ### Composing Layers
 //!
-//! Composing an [`EnvFilter`] `Layer` and a [format `Layer`][super::fmt::Layer]:
+//! Compose a filter and a [format `Layer`][super::fmt::Layer]. Use [`EnvFilter`] when enabled and an `INFO` threshold otherwise.
 //!
 //! ```rust
-//! use tracing_subscriber::{fmt, EnvFilter};
+//! use tracing_subscriber::fmt;
 //! use tracing_subscriber::prelude::*;
 //!
 //! let fmt_layer = fmt::layer()
 //!     .with_target(false);
+//! #[cfg(feature = "env-filter")]
+//! use tracing_subscriber::EnvFilter;
+//! #[cfg(feature = "env-filter")]
 //! let filter_layer = EnvFilter::try_from_default_env()
 //!     .or_else(|_| EnvFilter::try_new("info"))
 //!     .unwrap();
+//! #[cfg(not(feature = "env-filter"))]
+//! let filter_layer = tracing_subscriber::filter::LevelFilter::INFO;
 //!
 //! tracing_subscriber::registry()
 //!     .with(filter_layer)
@@ -298,15 +308,11 @@ pub struct SubscriberBuilder<
 /// use std::error::Error;
 ///
 /// fn init_subscriber() -> Result<(), Box<dyn Error + Send + Sync + 'static>> {
-///     tracing_subscriber::fmt()
-///         // Configure the subscriber to emit logs in JSON format.
-///         .json()
-///         // Configure the subscriber to flatten event fields in the output JSON objects.
-///         .flatten_event(true)
-///         // Set the subscriber as the default, returning an error if this fails.
-///         .try_init()?;
-///
-///     Ok(())
+///     let builder = tracing_subscriber::fmt();
+///     // Flatten event fields when JSON output is enabled.
+///     #[cfg(feature = "json")]
+///     let builder = builder.json().flatten_event(true);
+///     builder.try_init()
 /// }
 /// ```
 ///
@@ -1298,13 +1304,16 @@ pub fn try_init() -> Result<(), Box<dyn Error + Send + Sync + 'static>> {
 /// If the `tracing-log` feature is enabled, this will also install
 /// the LogTracer to convert `Log` records into `tracing` `Event`s.
 ///
-/// If the `env-filter` feature is enabled, this is shorthand for
+/// With `env-filter`, the following builder reads the full directive syntax.
+/// Without that feature, `init` uses target and level directives.
 ///
 /// ```rust
-/// # use tracing_subscriber::EnvFilter;
+/// #[cfg(feature = "env-filter")]
 /// tracing_subscriber::fmt()
-///     .with_env_filter(EnvFilter::from_default_env())
+///     .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
 ///     .init();
+/// #[cfg(not(feature = "env-filter"))]
+/// tracing_subscriber::fmt::init();
 /// ```
 ///
 /// # Panics

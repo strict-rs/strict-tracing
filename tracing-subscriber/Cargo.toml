@@ -1,6 +1,6 @@
 [package]
 name = "tracing-subscriber"
-version = "0.3.26"
+version = "0.3.27"
 publish.workspace = true
 include.workspace = true
 authors = [

@@ -826,6 +826,8 @@ where
 /// [extensions]: crate::registry::Extensions
 pub struct FormattedFields<E: ?Sized> {
     _format_fields: PhantomData<fn(E)>,
+    #[cfg(feature = "json")]
+    pub(in crate::fmt) declared: Option<&'static field::FieldSet>,
     was_ansi: bool,
     was_ansi_sanitized: bool,
     /// The formatted fields of a span.
@@ -834,12 +836,7 @@ pub struct FormattedFields<E: ?Sized> {
 
 impl<E: ?Sized> Default for FormattedFields<E> {
     fn default() -> Self {
-        Self {
-            _format_fields: Default::default(),
-            was_ansi: Default::default(),
-            was_ansi_sanitized: true,
-            fields: Default::default(),
-        }
+        Self::new(String::new())
     }
 }
 
@@ -848,6 +845,8 @@ impl<E: ?Sized> FormattedFields<E> {
     pub fn new(fields: String) -> Self {
         Self {
             fields,
+            #[cfg(feature = "json")]
+            declared: None,
             was_ansi: false,
             was_ansi_sanitized: true,
             _format_fields: PhantomData,
@@ -859,9 +858,12 @@ impl<E: ?Sized> FormattedFields<E> {
     /// The returned [`format::Writer`] can be used with the
     /// [`FormatFields::format_fields`] method.
     pub fn as_writer(&mut self) -> format::Writer<'_> {
-        format::Writer::new(&mut self.fields)
+        let writer = format::Writer::new(&mut self.fields)
             .with_ansi(self.was_ansi)
-            .with_ansi_sanitization(self.was_ansi_sanitized)
+            .with_ansi_sanitization(self.was_ansi_sanitized);
+        #[cfg(feature = "json")]
+        let writer = writer.with_declared_fields(self.declared);
+        writer
     }
 }
 
@@ -907,6 +909,18 @@ macro_rules! with_event_from_span {
     };
 }
 
+impl<S, N, E, W> Layer<S, N, E, W> {
+    fn span_fields(&self, _metadata: &'static Metadata<'static>) -> FormattedFields<N> {
+        FormattedFields {
+            was_ansi: self.is_ansi,
+            was_ansi_sanitized: self.ansi_sanitization,
+            #[cfg(feature = "json")]
+            declared: Some(_metadata.fields()),
+            ..Default::default()
+        }
+    }
+}
+
 impl<S, N, E, W> layer::Layer<S> for Layer<S, N, E, W>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
@@ -919,9 +933,7 @@ where
         let mut extensions = span.extensions_mut();
 
         if extensions.get_mut::<FormattedFields<N>>().is_none() {
-            let mut fields = FormattedFields::<N>::new(String::new());
-            fields.was_ansi = self.is_ansi;
-            fields.was_ansi_sanitized = self.ansi_sanitization;
+            let mut fields = self.span_fields(span.metadata());
             if self
                 .fmt_fields
                 .format_fields(fields.as_writer(), attrs)
@@ -960,9 +972,7 @@ where
             return;
         }
 
-        let mut fields = FormattedFields::<N>::new(String::new());
-        fields.was_ansi = self.is_ansi;
-        fields.was_ansi_sanitized = self.ansi_sanitization;
+        let mut fields = self.span_fields(span.metadata());
         if self
             .fmt_fields
             .format_fields(fields.as_writer(), values)
@@ -1345,7 +1355,7 @@ mod test {
         time,
     };
     use crate::Registry;
-    use alloc::{string::ToString, vec, vec::Vec};
+    use alloc::string::ToString;
     use format::FmtSpan;
     use regex::Regex;
     use tracing::subscriber::with_default;
@@ -1664,7 +1674,7 @@ mod test {
 
         let _saved_no_color = RestoreEnvVar(env::var(NO_COLOR));
 
-        let cases: Vec<(Option<&str>, bool)> = vec![
+        let cases = [
             (Some("0"), false),   // any non-empty value disables ansi
             (Some("off"), false), // any non-empty value disables ansi
             (Some("1"), false),

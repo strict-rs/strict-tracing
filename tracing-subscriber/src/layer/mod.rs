@@ -145,7 +145,7 @@
 //! branches will have different types. For example, the following _will not_
 //! work:
 //!
-//! ```compile_fail
+//! ```compile_fail,E0308
 //! # fn docs() -> Result<(), Box<dyn std::error::Error + 'static>> {
 //! # struct Config {
 //! #    is_prod: bool,
@@ -155,19 +155,21 @@
 //! use std::fs::File;
 //! use tracing_subscriber::{Registry, prelude::*};
 //!
-//! let stdout_log = tracing_subscriber::fmt::layer().pretty();
+//! let stdout_log = tracing_subscriber::fmt::layer();
+//! #[cfg(feature = "ansi")]
+//! let stdout_log = stdout_log.pretty();
 //! let subscriber = Registry::default().with(stdout_log);
 //!
 //! // The compile error will occur here because the if and else
 //! // branches have different (and therefore incompatible) types.
 //! let subscriber = if cfg.is_prod {
 //!     let file = File::create(cfg.path)?;
-//!     let layer = tracing_subscriber::fmt::layer()
-//!         .json()
-//!         .with_writer(Arc::new(file));
-//!     layer.with(subscriber)
+//!     let layer = tracing_subscriber::fmt::layer().with_writer(file);
+//!     #[cfg(feature = "json")]
+//!     let layer = layer.json();
+//!     subscriber.with(layer)
 //! } else {
-//!     layer
+//!     subscriber
 //! };
 //!
 //! tracing::subscriber::set_global_default(subscriber)
@@ -190,24 +192,26 @@
 //! use std::fs::File;
 //! use tracing_subscriber::{Registry, prelude::*};
 //!
-//! let stdout_log = tracing_subscriber::fmt::layer().pretty();
+//! let stdout_log = tracing_subscriber::fmt::layer();
+//! #[cfg(feature = "ansi")]
+//! let stdout_log = stdout_log.pretty();
 //! let subscriber = Registry::default().with(stdout_log);
 //!
-//! // if `cfg.is_prod` is true, also log JSON-formatted logs to a file.
-//! let json_log = if cfg.is_prod {
+//! // In production, also log to a file. Use JSON when enabled.
+//! let file_log = if cfg.is_prod {
 //!     let file = File::create(cfg.path)?;
-//!     let json_log = tracing_subscriber::fmt::layer()
-//!         .json()
-//!         .with_writer(file);
-//!     Some(json_log)
+//!     let layer = tracing_subscriber::fmt::layer().with_writer(file);
+//!     #[cfg(feature = "json")]
+//!     let layer = layer.json();
+//!     Some(layer)
 //! } else {
 //!     None
 //! };
 //!
-//! // If `cfg.is_prod` is false, then `json` will be `None`, and this layer
+//! // If `cfg.is_prod` is false, then `file_log` will be `None`, and this layer
 //! // will do nothing. However, the subscriber will still have the same type
 //! // regardless of whether the `Option`'s value is `None` or `Some`.
-//! let subscriber = subscriber.with(json_log);
+//! let subscriber = subscriber.with(file_log);
 //!
 //! tracing::subscriber::set_global_default(subscriber)
 //!    .expect("Unable to set global subscriber");
@@ -330,26 +334,22 @@
 //!     let layer = tracing_subscriber::fmt::layer()
 //!         .with_thread_names(true)
 //!         .with_target(true)
-//!         .json()
-//!         .with_writer(file)
-//!         // Box the layer as a type-erased trait object, so that it can
-//!         // be pushed to the `Vec`.
-//!         .boxed();
-//!     layers.push(layer);
+//!         .with_writer(file);
+//!     #[cfg(feature = "json")]
+//!     let layer = layer.json();
+//!     layers.push(layer.boxed());
 //! }
 //!
 //! if cfg.enable_stdout {
-//!     let layer = tracing_subscriber::fmt::layer()
-//!         .pretty()
-//!         .with_filter(LevelFilter::INFO)
-//!         // Box the layer as a type-erased trait object, so that it can
-//!         // be pushed to the `Vec`.
-//!         .boxed();
-//!     layers.push(layer);
+//!     let layer = tracing_subscriber::fmt::layer();
+//!     #[cfg(feature = "ansi")]
+//!     let layer = layer.pretty();
+//!     layers.push(layer.with_filter(LevelFilter::INFO).boxed());
 //! }
 //!
-//! if cfg.enable_stdout {
+//! if cfg.enable_stderr {
 //!     let layer = tracing_subscriber::fmt::layer()
+//!         .with_writer(std::io::stderr)
 //!         .with_target(false)
 //!         .with_filter(LevelFilter::WARN)
 //!         // Box the layer as a type-erased trait object, so that it can
@@ -622,10 +622,10 @@
 //! use tracing_subscriber::{filter, prelude::*};
 //! use std::{fs::File, sync::Arc};
 //!
-//! // A layer that logs events to stdout using the human-readable "pretty"
-//! // format.
-//! let stdout_log = tracing_subscriber::fmt::layer()
-//!     .pretty();
+//! // Use the pretty formatter on stdout when available.
+//! let stdout_log = tracing_subscriber::fmt::layer();
+//! #[cfg(feature = "ansi")]
+//! let stdout_log = stdout_log.pretty();
 //!
 //! // A layer that logs events to a file.
 //! let file = File::create("debug.log")?;
@@ -1129,7 +1129,7 @@ where
     /// The following example will *not* compile, because the value assigned to
     /// `log_layer` may have one of several different types:
     ///
-    /// ```compile_fail
+    /// ```compile_fail,E0308
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// use tracing_subscriber::{Layer, filter::LevelFilter, prelude::*};
     /// use std::{path::PathBuf, fs::File, io};
@@ -1149,29 +1149,24 @@ where
     ///     // If logging to a file, use a maximally-verbose configuration.
     ///     LogConfig::File(path) => {
     ///         let file = File::create(path)?;
-    ///         tracing_subscriber::fmt::layer()
+    ///         let layer = tracing_subscriber::fmt::layer()
     ///             .with_thread_ids(true)
-    ///             .with_thread_names(true)
-    ///             // Selecting the JSON logging format changes the layer's
-    ///             // type.
-    ///             .json()
-    ///             .with_span_list(true)
-    ///             // Setting the writer to use our log file changes the
-    ///             // layer's type again.
-    ///             .with_writer(file)
+    ///             .with_thread_names(true);
+    ///         #[cfg(feature = "json")]
+    ///         let layer = layer.json().with_span_list(true);
+    ///         layer.with_writer(file)
     ///     },
     ///
-    ///     // If logging to stdout, use a pretty, human-readable configuration.
-    ///     LogConfig::Stdout => tracing_subscriber::fmt::layer()
-    ///         // Selecting the "pretty" logging format changes the
-    ///         // layer's type!
-    ///         .pretty()
-    ///         .with_writer(io::stdout)
-    ///         // Add a filter based on the RUST_LOG environment variable;
-    ///         // this changes the type too!
-    ///         .and_then(tracing_subscriber::EnvFilter::from_default_env()),
+    ///     LogConfig::Stdout => {
+    ///         let layer = tracing_subscriber::fmt::layer().with_writer(io::stdout);
+    ///         #[cfg(feature = "ansi")]
+    ///         let layer = layer.pretty();
+    ///         #[cfg(feature = "env-filter")]
+    ///         let layer = layer.and_then(tracing_subscriber::EnvFilter::from_default_env());
+    ///         layer
+    ///     },
     ///
-    ///     // If logging to stdout, only log errors and warnings.
+    ///     // If logging to stderr, only log errors and warnings.
     ///     LogConfig::Stderr => tracing_subscriber::fmt::layer()
     ///         // Changing the writer changes the layer's type
     ///         .with_writer(io::stderr)
@@ -1202,22 +1197,22 @@ where
     /// let log_layer = match config {
     ///     LogConfig::File(path) => {
     ///         let file = File::create(path)?;
-    ///         tracing_subscriber::fmt::layer()
+    ///         let layer = tracing_subscriber::fmt::layer()
     ///             .with_thread_ids(true)
-    ///             .with_thread_names(true)
-    ///             .json()
-    ///             .with_span_list(true)
-    ///             .with_writer(file)
-    ///             // Erase the type by boxing the layer
-    ///             .boxed()
+    ///             .with_thread_names(true);
+    ///         #[cfg(feature = "json")]
+    ///         let layer = layer.json().with_span_list(true);
+    ///         layer.with_writer(file).boxed()
     ///     },
     ///
-    ///     LogConfig::Stdout => tracing_subscriber::fmt::layer()
-    ///         .pretty()
-    ///         .with_writer(io::stdout)
-    ///         .and_then(tracing_subscriber::EnvFilter::from_default_env())
-    ///         // Erase the type by boxing the layer
-    ///         .boxed(),
+    ///     LogConfig::Stdout => {
+    ///         let layer = tracing_subscriber::fmt::layer().with_writer(io::stdout);
+    ///         #[cfg(feature = "ansi")]
+    ///         let layer = layer.pretty();
+    ///         #[cfg(feature = "env-filter")]
+    ///         let layer = layer.and_then(tracing_subscriber::EnvFilter::from_default_env());
+    ///         layer.boxed()
+    ///     },
     ///
     ///     LogConfig::Stderr => tracing_subscriber::fmt::layer()
     ///         .with_writer(io::stderr)

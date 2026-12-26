@@ -351,6 +351,8 @@ impl Default for Json {
 
 /// The JSON [`FormatFields`] implementation.
 ///
+/// An error's generated `<field>.sources` array follows its latest recorded
+/// value. An explicitly declared span field with that name takes precedence.
 #[derive(Debug)]
 pub struct JsonFields {
     // reserve the ability to add fields to this without causing a breaking
@@ -375,31 +377,18 @@ impl Default for JsonFields {
 impl<'a> FormatFields<'a> for JsonFields {
     /// Format the provided `fields` to the provided `writer`, returning a result.
     fn format_fields<R: RecordFields>(&self, mut writer: Writer<'_>, fields: R) -> fmt::Result {
-        let mut v = JsonVisitor::new(&mut writer);
+        let declared = writer.declared;
+        let mut v = JsonVisitor::for_fields(&mut writer, declared);
         fields.record(&mut v);
         v.finish()
     }
 
-    /// Record additional field(s) on an existing span.
-    ///
-    /// By default, this appends a space to the current set of fields if it is
-    /// non-empty, and then calls `self.format_fields`. If different behavior is
-    /// required, the default implementation of this method can be overridden.
+    /// Merge the new records into the existing span object before committing it.
     fn add_fields(
         &self,
         current: &'a mut FormattedFields<Self>,
         fields: &Record<'_>,
     ) -> fmt::Result {
-        if current.is_empty() {
-            // If there are no previously recorded fields, we can just reuse the
-            // existing string.
-            let mut writer = current.as_writer();
-            let mut v = JsonVisitor::new(&mut writer);
-            fields.record(&mut v);
-            v.finish()?;
-            return Ok(());
-        }
-
         // If fields were previously recorded on this span, we need to parse
         // the current set of fields as JSON, add the new fields, and
         // re-serialize them. Otherwise, if we just appended the new fields
@@ -415,10 +404,10 @@ impl<'a> FormatFields<'a> for JsonFields {
         // then, we could store fields as JSON values, and add to them
         // without having to parse and re-serialize.
         let mut new = String::new();
-        let map: BTreeMap<Cow<'_, str>, serde_json::Value> =
-            serde_json::from_str(current).map_err(|_| fmt::Error)?;
-        let mut v = JsonVisitor::new(&mut new);
-        v.values = map;
+        let mut v = JsonVisitor::for_fields(&mut new, current.declared);
+        if !current.is_empty() {
+            v.values = serde_json::from_str(current).map_err(|_| fmt::Error)?;
+        }
         fields.record(&mut v);
         v.finish()?;
         current.fields = new;
@@ -433,6 +422,7 @@ impl<'a> FormatFields<'a> for JsonFields {
 /// [`MakeVisitor`]: crate::field::MakeVisitor
 pub struct JsonVisitor<'a> {
     values: BTreeMap<Cow<'a, str>, serde_json::Value>,
+    declared: Option<&'static field::FieldSet>,
     writer: &'a mut dyn Write,
 }
 
@@ -447,12 +437,39 @@ impl<'a> JsonVisitor<'a> {
     ///
     /// # Arguments
     /// - `writer`: the writer to format to.
-    /// - `is_empty`: whether or not any fields have been previously written to
-    ///   that writer.
     pub fn new(writer: &'a mut dyn Write) -> Self {
+        Self::for_fields(writer, None)
+    }
+
+    fn for_fields(writer: &'a mut dyn Write, declared: Option<&'static field::FieldSet>) -> Self {
         Self {
             values: BTreeMap::new(),
+            declared,
             writer,
+        }
+    }
+
+    fn record_field(
+        &mut self,
+        name: &'static str,
+        value: impl Into<serde_json::Value>,
+        source: Option<&(dyn std::error::Error + 'static)>,
+    ) {
+        let replaced = self.values.insert(Cow::Borrowed(name), value.into());
+        if replaced.is_none() && source.is_none() {
+            return;
+        }
+        let key = format!("{name}.sources");
+        if self.declared.is_some_and(|fields| fields.field(key.as_str()).is_some()) {
+            return;
+        }
+        if let Some(first) = source {
+            let chain = core::iter::successors(Some(first), |error| error.source())
+                .map(|error| serde_json::Value::String(format!("{error}")))
+                .collect::<serde_json::Value>();
+            self.values.insert(Cow::Owned(key), chain);
+        } else {
+            self.values.remove(key.as_str());
         }
     }
 }
@@ -502,42 +519,36 @@ impl field::Visit for JsonVisitor<'_> {
             }
         };
 
-        self.values.insert(field.name().into(),value);
+        self.record_field(field.name(), value, None);
     }
 
     /// Visit a double precision floating point value.
     fn record_f64(&mut self, field: &Field, value: f64) {
-        self.values
-            .insert(field.name().into(),serde_json::Value::from(value));
+        self.record_field(field.name(), value, None);
     }
 
     /// Visit a signed 64-bit integer value.
     fn record_i64(&mut self, field: &Field, value: i64) {
-        self.values
-            .insert(field.name().into(),serde_json::Value::from(value));
+        self.record_field(field.name(), value, None);
     }
 
     /// Visit an unsigned 64-bit integer value.
     fn record_u64(&mut self, field: &Field, value: u64) {
-        self.values
-            .insert(field.name().into(),serde_json::Value::from(value));
+        self.record_field(field.name(), value, None);
     }
 
     /// Visit a boolean value.
     fn record_bool(&mut self, field: &Field, value: bool) {
-        self.values
-            .insert(field.name().into(),serde_json::Value::from(value));
+        self.record_field(field.name(), value, None);
     }
 
     /// Visit a string value.
     fn record_str(&mut self, field: &Field, value: &str) {
-        self.values
-            .insert(field.name().into(),serde_json::Value::from(value));
+        self.record_field(field.name(), value, None);
     }
 
     fn record_bytes(&mut self, field: &Field, value: &[u8]) {
-        self.values
-            .insert(field.name().into(),serde_json::Value::from(value));
+        self.record_field(field.name(), value, None);
     }
 
     fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
@@ -545,30 +556,15 @@ impl field::Visit for JsonVisitor<'_> {
             // Skip fields that are actually log metadata that have already been handled
             #[cfg(feature = "tracing-log")]
             name if name.starts_with("log.") => (),
-            name if name.starts_with("r#") => {
-                self.values
-                    .insert(name[2..].into(), serde_json::Value::from(format!("{:?}", value)));
-            }
             name => {
-                self.values
-                    .insert(name.into(), serde_json::Value::from(format!("{:?}", value)));
+                self.record_field(name.strip_prefix("r#").unwrap_or(name), format!("{value:?}"), None);
             }
         };
     }
 
     #[cfg(feature = "std")]
     fn record_error(&mut self, field: &Field, value: &(dyn std::error::Error + 'static)) {
-        self.values.insert(
-            field.name().into(),
-            serde_json::Value::from(format!("{}", value)),
-        );
-        if let Some(source) = value.source() {
-            let sources = core::iter::successors(Some(source), |error| error.source())
-                .map(|error| serde_json::Value::from(format!("{}", error)))
-                .collect::<serde_json::Value>();
-            self.values
-                .insert(format!("{}.sources", field.name()).into(), sources);
-        }
+        self.record_field(field.name(), format!("{value}"), value.source());
     }
 }
 #[cfg(test)]
@@ -578,7 +574,6 @@ mod test {
     use tracing::{self, subscriber::with_default};
 
     use std::fmt;
-    use std::path::Path;
 
     struct MockTime;
     impl FormatTime for MockTime {
@@ -660,26 +655,22 @@ mod test {
 
     #[test]
     fn json_filename() {
-        let current_path = Path::new("tracing-subscriber")
-            .join("src")
-            .join("fmt")
-            .join("format")
-            .join("json.rs")
-            .to_str()
-            .expect("path must be valid unicode")
-            // escape windows backslashes
-            .replace('\\', "\\\\");
-        let expected =
-            &format!("{}{}{}",
-                    "{\"timestamp\":\"fake time\",\"level\":\"INFO\",\"span\":{\"answer\":42,\"name\":\"json_span\",\"number\":3},\"spans\":[{\"answer\":42,\"name\":\"json_span\",\"number\":3}],\"target\":\"tracing_subscriber::fmt::format::json::test\",\"filename\":\"",
-                    current_path,
-                    "\",\"fields\":{\"message\":\"some json test\"}}\n");
+        let span = serde_json::json!({"answer": 42, "name": "json_span", "number": 3});
+        let expected = serde_json::json!({
+            "timestamp": "fake time",
+            "level": "INFO",
+            "span": span,
+            "spans": [span],
+            "target": "tracing_subscriber::fmt::format::json::test",
+            "filename": file!(),
+            "fields": {"message": "some json test"}
+        });
         let subscriber = subscriber()
             .flatten_event(false)
             .with_current_span(true)
             .with_file(true)
             .with_span_list(true);
-        test_json(expected, subscriber, || {
+        test_json(&format!("{expected}"), subscriber, || {
             let span = tracing::span!(tracing::Level::INFO, "json_span", answer = 42, number = 3);
             let _guard = span.enter();
             tracing::info!("some json test");
@@ -850,6 +841,51 @@ mod test {
             );
             let _guard = span.enter();
             tracing::info!("some json test");
+        });
+    }
+
+    #[test]
+    fn json_span_updates_replace_only_generated_sources() {
+        let output = MockMakeWriter::default();
+        let subscriber = subscriber().without_time().with_target(false).with_writer(output.clone()).finish();
+        with_default(subscriber, || {
+            let error = read_page_error();
+            let chained: &dyn std::error::Error = &error;
+            let leaf: &dyn std::error::Error = &error.0;
+            let check = |expected: serde_json::Value| {
+                tracing::info!("observe");
+                assert_eq!(parse_as_json(&output), serde_json::json!({
+                    "level": "INFO", "fields": {"message": "observe"},
+                    "span": expected, "spans": [expected]
+                }));
+            };
+            {
+                let span = tracing::info_span!("request", error = chained, attempt = tracing::field::Empty);
+                let _entered = span.enter();
+                span.record("attempt", 2);
+                check(serde_json::json!({
+                    "name":"request", "attempt":2, "error":"the page is unreadable",
+                    "error.sources":["the connection was reset"]
+                }));
+                span.record("error", leaf);
+                check(serde_json::json!({"name":"request", "attempt":2, "error":"the connection was reset"}));
+                span.record("error", chained);
+                span.record("error", false);
+                check(serde_json::json!({"name":"request", "attempt":2, "error":false}));
+            }
+            for span in [
+                tracing::info_span!("owned", "error.sources" = "caller", error = chained),
+                tracing::info_span!("owned", error = chained, "error.sources" = "caller"),
+            ] {
+                let _entered = span.enter();
+                check(serde_json::json!({"name":"owned","error":"the page is unreadable","error.sources":"caller"}));
+                span.record("error.sources", &b"ab"[..]);
+                span.record("error", leaf);
+                check(serde_json::json!({"name":"owned","error":"the connection was reset","error.sources":[97,98]}));
+            }
+            let pending = tracing::info_span!("pending", error = chained, "error.sources" = tracing::field::Empty);
+            let _entered = pending.enter();
+            check(serde_json::json!({"name":"pending","error":"the page is unreadable"}));
         });
     }
 
