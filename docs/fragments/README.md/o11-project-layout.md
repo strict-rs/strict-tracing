@@ -20,6 +20,8 @@ The crates included as part of Tracing are:
 * [`tracing-attributes`]: Procedural macro attributes for automatically
     instrumenting functions. ([crates.io][attr-crates]|[docs][attr-docs])
 
+* [`tracing-attributes-internal`](tracing-attributes-internal): Parse and expand `#[instrument]` for the exactly matched attribute crate.
+
 * [`tracing-log`]: Compatibility with the `log` crate (unstable).
 
 * [`tracing-serde`]: A compatibility layer for serializing trace data with
@@ -30,6 +32,8 @@ The crates included as part of Tracing are:
   ([crates.io][sub-crates]|[docs][sub-docs])
 
 * [`tracing-tower`]: Compatibility with the `tower` ecosystem (unstable).
+
+* [`tracing-mock`](tracing-mock): Check event delivery, span relationships, and field values in tests. The private [`tracing-test`](tracing-test) crate supplies workspace-only fixtures.
 
 * [`tracing-appender`]: Utilities for outputting tracing data, including a file appender
    and non-blocking writer. ([crates.io][app-crates]|[docs][app-docs])

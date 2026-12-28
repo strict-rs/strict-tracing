@@ -14,7 +14,7 @@
 
 ## Testing
 
-- No `tests/` dir; coverage is via doctests in `lib.rs` and via dependents (chiefly `tracing-subscriber`'s `json` formatter, which imports `AsSerde`, `SerdeMapVisitor`, and `fields::AsMap`). Run `cargo test --doc -p tracing-serde`.
+- Exercise `tests/serialization.rs` and the `lib.rs` doctests. For errors, check both the display field and its ordered `<field>.sources` in nested and flattened maps. A leaf error has no source array. Exercise the subscriber's `json` formatter for span updates.
 - Exercise the `valuable` path with `RUSTFLAGS="--cfg tracing_unstable" cargo test -p tracing-serde --features valuable`.
 
 ## Gotchas

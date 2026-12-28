@@ -6,6 +6,7 @@
 mod tests {
   use std::io;
 
+  use parking_lot::Mutex;
   use strict_test_support::ensure;
   use strict_test_support::ensure_eq;
   use strict_test_support::ensure_ok;
@@ -50,6 +51,10 @@ mod tests {
     failing: impl IntoIterator<Item = Operation>,
     exercise: impl FnOnce() -> T,
   ) -> Result<(T, Reports), SubscriberError> {
+    // Enabled and event counts span the process. Keep other tests out of
+    // the measurement from registration through dispatcher drop.
+    static OBSERVATION: Mutex<()> = Mutex::new(());
+    let _observation = OBSERVATION.lock();
     let dispatch = Dispatch::new(FailingSubscriber::new(failing))?;
     let before = reports();
     let outcome = with_default(&dispatch, exercise);

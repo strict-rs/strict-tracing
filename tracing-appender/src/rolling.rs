@@ -743,7 +743,13 @@ impl Inner {
       return Ok(());
     }
 
-    let mut files = fs::read_dir(&self.log_directory)?
+    // The first writer creates the directory. Until then there is nothing to prune.
+    let entries = match fs::read_dir(&self.log_directory) {
+      Ok(entries) => entries,
+      Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+      Err(error) => return Err(error),
+    };
+    let mut files = entries
       .filter_map(|entry_result| {
         let entry = entry_result.ok()?;
         let metadata = entry.metadata().ok()?;

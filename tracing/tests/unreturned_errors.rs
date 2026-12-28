@@ -4,6 +4,7 @@
 
 #[cfg(test)]
 mod tests {
+  use parking_lot::Mutex;
   use strict_test_support::ensure;
   use strict_test_support::ensure_eq;
   use tracing::Dispatch;
@@ -53,6 +54,10 @@ mod tests {
     failing: impl IntoIterator<Item = Operation>,
     exercise: impl FnOnce() -> T,
   ) -> Result<(T, Reports), SubscriberError> {
+    // The counters are process-wide. Keep other scenarios out of the interval
+    // between the two observations, including registration and handle drops.
+    static OBSERVATION: Mutex<()> = Mutex::new(());
+    let _observation = OBSERVATION.lock();
     let dispatch = Dispatch::new(FailingSubscriber::new(failing))?;
     let before = WATCHED.map(unreturned_count);
     let outcome = with_default(&dispatch, exercise);

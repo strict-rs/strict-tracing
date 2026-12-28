@@ -350,6 +350,13 @@ impl Parse for InstrumentArgs {
 }
 
 impl EventArgs {
+  /// Name only the formats enabled for this expansion.
+  const UNKNOWN_FORMAT: &'static str = if cfg!(all(tracing_unstable, feature = "valuable")) {
+    "unknown event formatting mode, expected either `Debug`, `Valuable` or `Display`"
+  } else {
+    "unknown event formatting mode, expected either `Debug` or `Display`"
+  };
+
   /// Return the configured event level, falling back to the caller-provided default.
   #[must_use]
   pub fn level(&self, default: Level) -> Level {
@@ -386,12 +393,9 @@ impl Parse for EventArgs {
       match ident.to_string().as_str() {
         "Debug" => result.mode = FormatMode::Debug,
         "Display" => result.mode = FormatMode::Display,
-        _ => {
-          return Err(syn::Error::new(
-            ident.span(),
-            "unknown event formatting mode, expected either `Debug` or `Display`",
-          ));
-        }
+        #[cfg(all(tracing_unstable, feature = "valuable"))]
+        "Valuable" => result.mode = FormatMode::Valuable,
+        _ => return Err(syn::Error::new(ident.span(), Self::UNKNOWN_FORMAT)),
       }
       Ok(())
     };
@@ -413,8 +417,8 @@ impl Parse for EventArgs {
 pub enum LitStrOrIdent {
   /// A literal value such as `"my_span"`.
   LitStr(LitStr),
-  /// An identifier whose value is resolved in generated code.
-  Ident(Ident),
+  /// Keep the original token and span without enlarging every literal name and target.
+  Ident(Box<Ident>),
 }
 
 impl ToTokens for LitStrOrIdent {
@@ -431,7 +435,7 @@ impl Parse for LitStrOrIdent {
     input
       .parse::<LitStr>()
       .map(LitStrOrIdent::LitStr)
-      .or_else(|_| input.parse::<Ident>().map(LitStrOrIdent::Ident))
+      .or_else(|_| input.parse::<Box<Ident>>().map(LitStrOrIdent::Ident))
   }
 }
 
@@ -506,6 +510,9 @@ pub enum FormatMode {
   Display,
   /// Use `?`, requiring `Debug`.
   Debug,
+  /// Record the structured value through `tracing::field::valuable`.
+  #[cfg(all(tracing_unstable, feature = "valuable"))]
+  Valuable,
 }
 
 /// Parsed custom fields from `fields(...)`.
@@ -909,6 +916,21 @@ mod tests {
       quote!(ret(level = "info", level = "debug")),
       "expected only a single `level` argument",
     )
+  }
+
+  #[test]
+  #[cfg(not(all(tracing_unstable, feature = "valuable")))]
+  fn rejects_valuable_without_both_gates() -> Result<(), TestError> {
+    ensure_rejects(
+      quote!(ret(Valuable)),
+      "unknown event formatting mode, expected either `Debug` or `Display`",
+    )
+  }
+
+  #[test]
+  #[cfg(all(tracing_unstable, feature = "valuable"))]
+  fn rejects_a_second_format_after_valuable() -> Result<(), TestError> {
+    ensure_rejects(quote!(err(Valuable, Display)), "expected only a single format argument")
   }
 
   #[test]

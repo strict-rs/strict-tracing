@@ -8,11 +8,13 @@ mod tests {
   use core::future::Future;
   use core::num::NonZeroU64;
   use core::pin::Pin;
+  use std::cell::Cell;
   use std::error::Error;
   use std::sync::Arc;
   use std::sync::atomic::AtomicU8;
   use std::sync::atomic::Ordering;
 
+  use strict_test_support::ensure_eq;
   use tracing::Event;
   use tracing::Level;
   use tracing::Metadata;
@@ -131,6 +133,9 @@ mod tests {
 
   impl Error for TestFailure {}
 
+  /// Static level decisions and the number of evaluations of the level expression.
+  type LevelDecisions = (bool, bool, bool, usize);
+
   /// Failures of these checks.
   #[derive(Debug)]
   enum TestError {
@@ -138,6 +143,8 @@ mod tests {
     Registration(SubscriberError),
     /// The last observed level differs from the expected one.
     Level(TestFailure),
+    /// The exported macro disagreed with the active thresholds or repeated a level expression.
+    Decisions(strict_test_support::ComparisonFailure<LevelDecisions, LevelDecisions>),
   }
 
   impl Display for TestError {
@@ -145,6 +152,7 @@ mod tests {
       match *self {
         Self::Registration(ref error) => Display::fmt(error, formatter),
         Self::Level(ref failure) => Display::fmt(failure, formatter),
+        Self::Decisions(ref failure) => Display::fmt(failure, formatter),
       }
     }
   }
@@ -181,6 +189,31 @@ mod tests {
         expected_level,
       })
     }
+  }
+
+  #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+  #[test]
+  fn exported_level_macro_respects_the_active_threshold_once() -> Result<(), TestError> {
+    let decisions = with_default(TestSubscriber(Arc::new(State::new())), || {
+      let calls = Cell::new(0_usize);
+      let info_enabled = tracing::level_enabled!({
+        calls.set(calls.get().saturating_add(1));
+        Level::INFO
+      });
+      (
+        info_enabled,
+        tracing::level_enabled!(Level::DEBUG),
+        tracing::level_enabled!(Level::TRACE),
+        calls.get(),
+      )
+    })?;
+    ensure_eq(
+      decisions,
+      (true, EXPECTED_DEBUG.is_some(), false, 1),
+      "the inclusive threshold changes with the build profile and the expression runs once",
+    )
+    .map(drop)
+    .map_err(TestError::Decisions)
   }
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

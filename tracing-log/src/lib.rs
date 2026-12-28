@@ -69,22 +69,12 @@
 //!
 //! * `std`: enables features that require the Rust standard library (on by default)
 //! * `log-tracer`: enables the `LogTracer` type (on by default)
-//! * `interest-cache`: makes it possible to configure an interest cache for logs emitted through
-//!   the `log` crate (see [`Builder::with_interest_cache`]); requires `std`
+//! * `interest-cache` enables [`Builder::with_interest_cache`] when `log-tracer` and `std` are
+//!   enabled.
 //!
 //! ## Supported Rust Versions
 //!
-//! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.100. The current Tracing version is not guaranteed to build on
-//! Rust versions earlier than the minimum supported version.
-//!
-//! Tracing follows the same compiler support policies as the rest of the Tokio
-//! project. The current stable Rust compiler and the three most recent minor
-//! versions before it will always be supported. For example, if the current
-//! stable compiler version is 1.69, the minimum supported version will not be
-//! increased past 1.66, three minor versions prior. Increasing the minimum
-//! supported compiler version is not considered a semver breaking change as
-//! long as doing so complies with this policy.
+//! The strict release line uses Rust 2024 and requires Rust `1.100` or newer.
 //!
 //! [`init`]: LogTracer::init
 //! [`init_with_filter`]: LogTracer::init_with_filter
@@ -93,7 +83,7 @@
 //! [`Subscriber`]: tracing_core::Subscriber
 //! [`tracing::Event`]: tracing_core::Event
 //! [flags]: https://docs.rs/tracing/latest/tracing/#crate-feature-flags
-//! [`Builder::with_interest_cache`]: log_tracer::Builder::with_interest_cache
+//! [`Builder::with_interest_cache`]: https://docs.rs/tracing-log/latest/tracing_log/log_tracer/struct.Builder.html#method.with_interest_cache
 #![doc(
   html_logo_url = "https://raw.githubusercontent.com/tokio-rs/tracing/main/assets/logo-type.png",
   html_favicon_url = "https://raw.githubusercontent.com/tokio-rs/tracing/main/assets/favicon.ico",
@@ -640,7 +630,7 @@ impl<'a> NormalizeEvent<'a> for Event<'a> {
 
     Some(NormalizedMetadata {
       name:        "log event",
-      target:      visitor.target.map_or_else(|| Cow::Borrowed("log"), Cow::Owned),
+      target:      visitor.target.map_or(Cow::Borrowed("log"), Cow::Owned),
       level:       *original.level(),
       file:        visitor.file.map(Cow::Owned),
       line:        visitor.line.and_then(|line| u32::try_from(line).ok()),

@@ -53,15 +53,8 @@
 //! The [`span` module][span]'s documentation provides further details on how to
 //! use spans.
 //!
-//! <div class="example-wrap" style="display:inline-block"><pre class="compile_fail"
-//! style="white-space:normal;font:inherit;">
-//!
-//!  **Warning**: In asynchronous code that uses async/await syntax,
-//!  `Span::enter` may produce incorrect traces if the returned drop
-//!  guard is held across an await point. See
-//!  [the method documentation][Span#in-asynchronous-code] for details.
-//!
-//! </pre></div>
+//! > **Warning** Holding a [`Span::enter`] guard across an `.await` can produce
+//! > incorrect traces. See [using spans in asynchronous code][Span#in-asynchronous-code].
 //!
 //! ## Events
 //!
@@ -120,7 +113,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! tracing = "0.1"
+//! tracing = { version = "0.5.0", registry = "cargo-strict" }
 //! ```
 //!
 //! ## Recording Spans and Events
@@ -846,7 +839,7 @@
 //!
 //!   ```toml
 //!   [dependencies]
-//!   tracing = { version = "0.1.38", default-features = false }
+//!   tracing = { version = "0.5.0", registry = "cargo-strict", default-features = false }
 //!   ```
 //!
 //! <pre class="ignore" style="white-space:normal;font:inherit;">
@@ -856,7 +849,7 @@
 //!
 //! ### Unstable Features
 //!
-//! These feature flags enable **unstable** features. The public API may break in 0.1.x
+//! These feature flags enable **unstable** features. The public API may break in 0.5.x
 //! releases. To enable these features, the `--cfg tracing_unstable` must be passed to
 //! `rustc` when compiling.
 //!
@@ -886,17 +879,7 @@
 //!
 //! ## Supported Rust Versions
 //!
-//! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.100. The current Tracing version is not guaranteed to build on
-//! Rust versions earlier than the minimum supported version.
-//!
-//! Tracing follows the same compiler support policies as the rest of the Tokio
-//! project. The current stable Rust compiler and the three most recent minor
-//! versions before it will always be supported. For example, if the current
-//! stable compiler version is 1.69, the minimum supported version will not be
-//! increased past 1.66, three minor versions prior. Increasing the minimum
-//! supported compiler version is not considered a semver breaking change as
-//! long as doing so complies with this policy.
+//! The strict release line uses Rust 2024 and requires Rust `1.100` or newer.
 //!
 //! [`log`]: https://docs.rs/log/0.4.6/log/
 //! [span]: mod@span
@@ -1009,13 +992,18 @@ pub mod __macro_support {
   #[cfg(feature = "log")]
   use tracing_core::field::ValueSet;
 
+  use crate::Level;
   use crate::Metadata;
   use crate::Span;
   pub use crate::callsite::Callsite;
   use crate::dispatcher::Operation;
   use crate::dispatcher::get_default;
+  #[cfg(feature = "log")]
+  use crate::dispatcher::has_been_set;
   use crate::dispatcher::ok_or_report;
   use crate::field::Field;
+  use crate::level_filters::LevelFilter;
+  use crate::level_filters::STATIC_MAX_LEVEL;
   use crate::metadata::Kind;
   use crate::subscriber::Interest;
 
@@ -1027,8 +1015,76 @@ pub mod __macro_support {
   /// Breaking changes to this module may occur in small-numbered versions
   /// without warning.
   #[must_use]
+  #[allow(
+    clippy::single_call_fn,
+    reason = "downstream enabled! expansions consult the same cached interest as event and span callsites"
+  )]
   pub fn __is_enabled(meta: &Metadata<'static>, interest: Interest) -> bool {
-    interest.is_always() || __dispatch_enabled(meta)
+    !interest.is_never() && (interest.is_always() || __dispatch_enabled(meta))
+  }
+
+  /// Test both filters after evaluating the caller's level expression once.
+  #[must_use]
+  #[inline]
+  #[allow(
+    clippy::single_call_fn,
+    reason = "downstream level_enabled! and enabled! expansions share the static and dynamic level test"
+  )]
+  pub fn is_level_enabled(level: Level) -> bool {
+    level <= STATIC_MAX_LEVEL && level <= LevelFilter::current()
+  }
+
+  /// Consult the cached interest only for levels admitted by both filters.
+  #[must_use]
+  #[inline]
+  pub fn level_and_interest_enabled(level: Level, callsite: &'static MacroCallsite) -> bool {
+    is_level_enabled(level) && __is_enabled(callsite.metadata(), callsite.interest())
+  }
+
+  /// Convert a tracing level for the log bridge.
+  #[cfg(feature = "log")]
+  #[must_use]
+  #[inline]
+  pub const fn __level_to_log(level: Level) -> log::Level {
+    match level {
+      Level::ERROR => log::Level::Error,
+      Level::WARN => log::Level::Warn,
+      Level::INFO => log::Level::Info,
+      Level::DEBUG => log::Level::Debug,
+      Level::TRACE => log::Level::Trace,
+    }
+  }
+
+  /// Without the log bridge, only a subscriber can receive an event.
+  #[cfg(not(feature = "log"))]
+  #[must_use]
+  #[inline]
+  pub const fn is_log_enabled(_: Level) -> bool {
+    false
+  }
+
+  /// Honor the static limit and suppress duplicate delivery unless explicitly requested.
+  #[cfg(feature = "log")]
+  #[must_use]
+  #[inline]
+  pub fn is_log_enabled(level: Level) -> bool {
+    __level_to_log(level) <= log::STATIC_MAX_LEVEL && (cfg!(feature = "log-always") || !has_been_set())
+  }
+
+  /// Select an interested logger before evaluating any event field expressions.
+  #[cfg(feature = "log")]
+  #[must_use]
+  pub fn logger_for_tracing_log(level: Level, meta: &'static Metadata<'static>) -> Option<(&'static dyn log::Log, log::Metadata<'static>)> {
+    if !is_log_enabled(level) {
+      return None;
+    }
+    let log_level = __level_to_log(level);
+    if log_level > log::max_level() {
+      return None;
+    }
+    let metadata = log::Metadata::builder().level(log_level).target(meta.target()).build();
+    let logger = log::logger();
+    logger.enabled(&metadata).then_some((logger, metadata))
   }
 
   /// Asks the current subscriber whether `meta` is enabled.
@@ -1191,7 +1247,7 @@ pub mod __macro_support {
   static META: Metadata<'static> = crate::metadata! {
       name: "__fake_tracing_callsite",
       target: module_path!(),
-      level: crate::Level::TRACE,
+      level: Level::TRACE,
       fields: crate::fieldset!(),
       callsite: &CALLSITE,
       kind: Kind::SPAN,

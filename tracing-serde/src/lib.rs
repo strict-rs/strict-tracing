@@ -42,8 +42,8 @@
 //!
 //! ```toml
 //! [dependencies]
-//! tracing = "0.1"
-//! tracing-serde = "0.2"
+//! tracing = { version = "0.5.0", registry = "cargo-strict" }
+//! tracing-serde = { version = "0.5.0", registry = "cargo-strict" }
 //! ```
 //!
 //! Next, add this to your crate:
@@ -123,7 +123,7 @@
 //!
 //! ### Unstable Features
 //!
-//! These feature flags enable **unstable** features. The public API may break in 0.1.x
+//! These feature flags enable **unstable** features. The public API may break in 0.5.x
 //! releases. To enable these features, the `--cfg tracing_unstable` must be passed to
 //! `rustc` when compiling.
 //!
@@ -154,17 +154,7 @@
 //!
 //! ## Supported Rust Versions
 //!
-//! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.100. The current Tracing version is not guaranteed to build on
-//! Rust versions earlier than the minimum supported version.
-//!
-//! Tracing follows the same compiler support policies as the rest of the Tokio
-//! project. The current stable Rust compiler and the three most recent minor
-//! versions before it will always be supported. For example, if the current
-//! stable compiler version is 1.69, the minimum supported version will not be
-//! increased past 1.66, three minor versions prior. Increasing the minimum
-//! supported compiler version is not considered a semver breaking change as
-//! long as doing so complies with this policy.
+//! The strict release line uses Rust 2024 and requires Rust `1.100` or newer.
 //!
 //! [`tracing`]: https://crates.io/crates/tracing
 //! [`serde`]: https://crates.io/crates/serde
@@ -175,6 +165,7 @@
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![cfg_attr(docsrs, deny(rustdoc::broken_intra_doc_links))]
+use std::error::Error;
 use std::fmt;
 
 use serde::Serialize;
@@ -437,6 +428,20 @@ where
     }
   }
 
+  fn record_error(&mut self, field: &Field, error: &(dyn Error + 'static)) {
+    if self.state.is_err() {
+      return;
+    }
+    self.state = self.serializer.serialize_entry(field.name(), &format_args!("{error}"));
+    if self.state.is_ok()
+      && let Some(source) = error.source()
+    {
+      self.state = self
+        .serializer
+        .serialize_entry(&format_args!("{}.sources", field.name()), &ErrorSources(source));
+    }
+  }
+
   fn record_u64(&mut self, field: &Field, field_value: u64) {
     if self.state.is_ok() {
       self.state = self.serializer.serialize_entry(field.name(), &field_value);
@@ -477,6 +482,21 @@ where
     if self.state.is_ok() {
       self.state = self.serializer.serialize_entry(field.name(), &SerializeBytes(field_value));
     }
+  }
+}
+
+/// Stream error messages from the direct cause through the deepest source.
+struct ErrorSources<'a>(&'a (dyn Error + 'static));
+
+impl Serialize for ErrorSources<'_> {
+  fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    let mut sources = serializer.serialize_seq(None)?;
+    let mut current = Some(self.0);
+    while let Some(error) = current {
+      sources.serialize_element(&format_args!("{error}"))?;
+      current = error.source();
+    }
+    sources.end()
   }
 }
 

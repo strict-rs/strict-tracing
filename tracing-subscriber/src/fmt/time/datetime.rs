@@ -193,6 +193,7 @@
 // obstacle to adoption, that text has been removed.
 
 use std::fmt;
+use std::str::from_utf8;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -254,25 +255,43 @@ pub(super) struct DateTime {
 
 impl fmt::Display for DateTime {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    if self.year > 9999 {
-      write!(f, "+{}", self.year)?;
-    } else if self.year < 0 {
-      write!(f, "{:05}", self.year)?;
+    let mut text = *b"0000-00-00T00:00:00.000000Z";
+    let start = if (0..=9999).contains(&self.year) {
+      write_digits(text.get_mut(..4).ok_or(fmt::Error)?, u32::try_from(self.year).map_err(|_year| fmt::Error)?)?;
+      0
     } else {
-      write!(f, "{:04}", self.year)?;
-    }
+      if self.year > 9999 {
+        write!(f, "+{}", self.year)?;
+      } else {
+        write!(f, "{:05}", self.year)?;
+      }
+      4
+    };
+    write_digits(text.get_mut(5..7).ok_or(fmt::Error)?, u32::from(self.month))?;
+    write_digits(text.get_mut(8..10).ok_or(fmt::Error)?, u32::from(self.day))?;
+    write_digits(text.get_mut(11..13).ok_or(fmt::Error)?, u32::from(self.hour))?;
+    write_digits(text.get_mut(14..16).ok_or(fmt::Error)?, u32::from(self.minute))?;
+    write_digits(text.get_mut(17..19).ok_or(fmt::Error)?, u32::from(self.second))?;
 
-    write!(
-      f,
-      "-{:02}-{:02}T{:02}:{:02}:{:02}.{:06}Z",
-      self.month,
-      self.day,
-      self.hour,
-      self.minute,
-      self.second,
-      self.nanos.div_euclid(MICROS_PER_NANO_DIVISOR)
-    )
+    // Chrono represents leap seconds with an extended subsecond value.
+    let micros = self.nanos.div_euclid(MICROS_PER_NANO_DIVISOR);
+    if micros >= 1_000_000 {
+      f.write_str(from_utf8(text.get(start..20).ok_or(fmt::Error)?).map_err(|_encoding| fmt::Error)?)?;
+      return write!(f, "{micros}Z");
+    }
+    write_digits(text.get_mut(20..26).ok_or(fmt::Error)?, micros)?;
+    f.write_str(from_utf8(text.get(start..).ok_or(fmt::Error)?).map_err(|_encoding| fmt::Error)?)
   }
+}
+
+/// Fill a fixed-width field from right to left, rejecting an oversized value.
+fn write_digits(field: &mut [u8], mut remaining: u32) -> fmt::Result {
+  for digit in field.iter_mut().rev() {
+    let decimal = u8::try_from(remaining.rem_euclid(10)).map_err(|_digit| fmt::Error)?;
+    *digit = b'0'.checked_add(decimal).ok_or(fmt::Error)?;
+    remaining = remaining.div_euclid(10);
+  }
+  if remaining == 0 { Ok(()) } else { Err(fmt::Error) }
 }
 
 impl From<SystemTime> for DateTime {
@@ -380,14 +399,28 @@ const fn subtract_cycle_days(remaining_days: i32, cycles: i32, cycle_days: i32) 
 #[cfg(test)]
 mod tests {
   use std::format;
+  use std::string::String;
   use std::time::Duration;
   use std::time::UNIX_EPOCH;
 
   use i32;
   use strict_test_support::ConditionFailure;
   use strict_test_support::ensure;
+  use strict_test_support::ensure_eq;
 
   use super::*;
+
+  #[test]
+  fn extended_fractions_preserve_chrono_leap_seconds() -> Result<(), strict_test_support::ComparisonFailure<String, String>> {
+    let leap = DateTime {
+      year: 2016, month: 12, day: 31, hour: 23, minute: 59, second: 59, nanos: 1_234_567_890,
+    };
+    ensure_eq(
+      format!("{leap}"),
+      String::from("2016-12-31T23:59:59.1234567Z"),
+      "extended fractions keep all microsecond digits",
+    ).map(drop)
+  }
 
   #[test]
   fn test_datetime() -> Result<(), ConditionFailure> {
@@ -442,6 +475,8 @@ mod tests {
     case("1900-01-01T00:00:00.000000Z", -2_208_988_800, 0)?;
     case("1899-12-31T23:59:59.000000Z", -2_208_988_801, 0)?;
     case("2345-06-07T08:09:01.000000Z", 11_847_456_541, 0)?;
+    case("9999-12-31T23:59:59.999999Z", 253_402_300_799, 999_999)?;
+    case("+10000-01-01T00:00:00.000000Z", 253_402_300_800, 0)?;
 
     // Skipping pre-1601 dates on Windows: as of Rust 1.94, SystemTime
     // subtraction panics when the result would be before the Windows

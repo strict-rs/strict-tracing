@@ -30,6 +30,7 @@ fn the_role_of_a_value_is_checked_where_it_joins_a_subscriber() -> Result<(), tr
   cases.pass("tests/ui/pass/layer_and_observer_roles.rs");
   cases.compile_fail("tests/ui/fail/filter_as_observer.rs");
   cases.compile_fail("tests/ui/fail/both_roles.rs");
+  cases.compile_fail("tests/ui/fail/both_roles_registry.rs");
   cases.compile_fail("tests/ui/fail/neither_role.rs");
   cases.run()
 }

@@ -10,11 +10,14 @@ mod tests {
   //
   // The alternative would be for each of these tests to be defined in a separate
   // file, which is :(
+  use std::cell::Cell;
   use std::convert::identity;
   use std::num::NonZeroI32;
   use std::num::Wrapping;
+  use std::path::PathBuf;
 
   use strict_test_support::ResultFailure;
+  use strict_test_support::ensure_eq;
   use strict_test_support::ensure_ok;
   use tracing::Level;
   use tracing::debug;
@@ -36,6 +39,9 @@ mod tests {
     /// The mock expectations were not met.
     #[error(transparent)]
     Finished(#[from] ResultFailure<SubscriberError>),
+    /// Retain the actual and expected number of path expressions evaluated.
+    #[error(transparent)]
+    Evaluations(#[from] strict_test_support::ComparisonFailure<usize, usize>),
   }
   use tracing_mock::*;
 
@@ -96,6 +102,41 @@ mod tests {
 
     ensure_ok(handle.finished(), "mock expectations should finish")?;
     Ok(())
+  }
+
+  #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+  #[test]
+  fn event_borrows_temporary_paths_through_dispatch() -> Result<(), TestError> {
+    let enabled = STATIC_MAX_LEVEL.enables(Level::INFO);
+    let (subscriber, handle) = subscriber::mock()
+      .expect_when(enabled, |builder| {
+        builder.event(
+          expect::event().with_fields(
+            expect::field("path")
+              .with_value(&display("input"))
+              .and(expect::msg(format_args!("reading input")))
+              .only(),
+          ),
+        )
+      })
+      .only()
+      .run_with_handle();
+    let calls = Cell::new(0_usize);
+    let path = || {
+      calls.set(calls.get().saturating_add(1));
+      PathBuf::from("input")
+    };
+    with_default(subscriber, || {
+      info!(path = %path().display(), "reading {}", path().display());
+    })?;
+    ensure_ok(handle.finished(), "both borrowed path displays reach the subscriber")?;
+    ensure_eq(
+      calls.get(),
+      if enabled { 2 } else { 0 },
+      "each path evaluates once for an enabled event",
+    )
+    .map(drop)
+    .map_err(TestError::from)
   }
 
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

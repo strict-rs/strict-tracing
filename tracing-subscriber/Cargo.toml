@@ -1,6 +1,7 @@
 [package]
 name = "tracing-subscriber"
-publish = ["strict"]
+publish = ["cargo-strict"]
+include.workspace = true
 version.workspace = true
 authors = [
     "Eliza Weisman <eliza@buoyant.io>",
@@ -77,6 +78,7 @@ valuable-serde = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tracing = { workspace = true, default-features = true }
 tracing-mock = { workspace = true, features = ["tracing-subscriber"] }
+tracing-test.workspace = true
 log = { workspace = true }
 tracing-log = { workspace = true, default-features = true }
 criterion = { workspace = true }

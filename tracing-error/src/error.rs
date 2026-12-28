@@ -11,54 +11,39 @@ use crate::SpanTrace;
 /// A wrapper type for `Error`s that bundles a `SpanTrace` with an inner `Error`
 /// type.
 ///
-/// This type is a good match for the error-kind pattern where you have an error
-/// type with an inner enum of error variants and you would like to capture a
-/// span trace that can be extracted during printing without formatting the span
-/// trace as part of your display impl.
+/// To match on error variants, wrap the source inside the relevant variant.
+/// This parser distinguishes a missing count from a malformed one and captures
+/// a span trace for the conversion failure.
 ///
-/// An example of implementing an error type for a library using `TracedError`
-/// might look like this
+/// ```rust
+/// use std::error::Error;
+/// use std::num::ParseIntError;
 ///
-/// ```rust,compile_fail
-/// #[derive(Debug, thiserror::Error)]
-/// enum Kind {
-///     // ...
-/// }
+/// use tracing_error::ExtractSpanTrace;
+/// use tracing_error::TracedError;
 ///
 /// #[derive(Debug)]
-/// pub struct Error {
-///     source: TracedError<Kind>,
-///     backtrace: Backtrace,
+/// enum CountError {
+///   Missing,
+///   Invalid(TracedError<ParseIntError>),
 /// }
 ///
-/// impl std::error::Error for Error {
-///     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-///         self.source.source()
-///     }
-///
-///     fn backtrace(&self) -> Option<&Backtrace> {
-///         Some(&self.backtrace)
-///     }
+/// fn parse_count(input: Option<&str>) -> Result<u32, CountError> {
+///   let text = input.ok_or(CountError::Missing)?;
+///   text.parse::<u32>().map_err(|err| CountError::Invalid(err.into()))
 /// }
 ///
-/// impl fmt::Display for Error {
-///     fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
-///         fmt::Display::fmt(&self.source, fmt)
-///     }
-/// }
-///
-/// impl<E> From<E> for Error
-/// where
-///     Kind: From<E>,
-/// {
-///     fn from(source: E) -> Self {
-///         Self {
-///             source: Kind::from(source).into(),
-///             backtrace: Backtrace::capture(),
-///         }
-///     }
-/// }
+/// # fn main() -> Result<(), strict_test_support::PredicateFailure<[Result<u32, CountError>; 3]>> {
+/// let counts = [parse_count(None), parse_count(Some("many")), parse_count(Some("7"))];
+/// strict_test_support::ensure_that(counts, "only a malformed count carries a trace", |counts| {
+///   matches!(counts, [Err(CountError::Missing), Err(CountError::Invalid(err)), Ok(7)]
+///     if err.source().and_then(|source| source.span_trace()).is_some())
+/// }).map(drop)
+/// # }
 /// ```
+///
+/// Install an [`ErrorLayer`](crate::ErrorLayer) on your subscriber to capture
+/// the active spans when the error is converted.
 #[cfg_attr(docsrs, doc(cfg(feature = "traced-error")))]
 pub struct TracedError<E> {
   /// Erased error storage and the `SpanTrace` captured for it.

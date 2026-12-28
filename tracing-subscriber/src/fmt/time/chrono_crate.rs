@@ -14,17 +14,11 @@ use chrono::Utc;
 use crate::fmt::format::Writer;
 use crate::fmt::time::FormatTime;
 
-/// Formats [local time]s and [UTC time]s with `FormatTime` implementations
-/// that use the [`chrono` crate].
+/// Formats the current local time using [`Local::try_now`].
 ///
-/// [local time]: [`chrono::offset::Local`]
-/// [UTC time]: [`chrono::offset::Utc`]
-/// [`chrono` crate]: [`chrono`]
-///
-/// Formats the current [local time] using a [formatter] from the [`chrono`] crate.
-///
-/// [local time]: chrono::Local::try_now()
-/// [formatter]: chrono::format
+/// The default format is RFC 3339. Use [`Self::new`] for a custom pattern.
+/// If the clock or local offset is unavailable, [`FormatTime::format_time`]
+/// returns a formatting error without writing a timestamp.
 #[cfg_attr(docsrs, doc(cfg(feature = "chrono")))]
 #[derive(Debug, Clone, Eq, PartialEq, Default)]
 pub struct ChronoLocal {
@@ -62,10 +56,11 @@ impl FormatTime for ChronoLocal {
   }
 }
 
-/// Formats the current [UTC time] using a [formatter] from the [`chrono`] crate.
+/// Formats the current UTC time using [`Utc::try_now`].
 ///
-/// [UTC time]: chrono::Utc::try_now()
-/// [formatter]: chrono::format
+/// The default format is RFC 3339. Use [`Self::new`] for a custom pattern.
+/// If the clock is unavailable, [`FormatTime::format_time`] returns a formatting
+/// error without writing a timestamp.
 #[cfg_attr(docsrs, doc(cfg(feature = "chrono")))]
 #[derive(Debug, Clone, Eq, PartialEq, Default)]
 pub struct ChronoUtc {
@@ -103,11 +98,7 @@ impl FormatTime for ChronoUtc {
   }
 }
 
-/// The RFC 3339 format is used by default but a custom format string
-/// can be used. See [`chrono::format::strftime`]for details on
-/// the supported syntax.
-///
-/// [`chrono::format::strftime`]: https://docs.rs/chrono/0.4.9/chrono/format/strftime/index.html
+/// The default RFC 3339 format or a custom [`chrono::format::strftime`] pattern.
 #[derive(Debug, Clone, Eq, PartialEq, Default)]
 enum ChronoFmtType {
   /// Format according to the RFC 3339 convention.
@@ -122,8 +113,8 @@ impl ChronoFmtType {
   ///
   /// # Errors
   ///
-  /// Returns [`FmtError`] without writing a partial timestamp if the clock reading failed or the
-  /// custom format string is invalid, or if the writer rejects the timestamp.
+  /// A failed reading or invalid pattern returns [`FmtError`] before writing a timestamp.
+  /// A writer can also return [`FmtError`] after accepting part of the output.
   fn write_reading<Zone>(&self, reading: Result<DateTime<Zone>, ClockError>, writer: &mut Writer<'_>) -> FmtResult
   where
     Zone: TimeZone,

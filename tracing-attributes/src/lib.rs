@@ -12,11 +12,12 @@
 //!
 //! ## Usage
 //!
-//! In the `Cargo.toml`:
+//! Use the runtime's default `attributes` feature for the re-export. The
+//! generated span and event calls also require the runtime.
 //!
 //! ```toml
 //! [dependencies]
-//! tracing-attributes = "0.1.24"
+//! tracing = { version = "0.5.0", registry = "cargo-strict" }
 //! ```
 //!
 //! The [`#[instrument]`][instrument] attribute can now be added to a function
@@ -40,17 +41,7 @@
 //!
 //! ## Supported Rust Versions
 //!
-//! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.100. The current Tracing version is not guaranteed to build on
-//! Rust versions earlier than the minimum supported version.
-//!
-//! Tracing follows the same compiler support policies as the rest of the Tokio
-//! project. The current stable Rust compiler and the three most recent minor
-//! versions before it will always be supported. For example, if the current
-//! stable compiler version is 1.69, the minimum supported version will not be
-//! increased past 1.66, three minor versions prior. Increasing the minimum
-//! supported compiler version is not considered a semver breaking change as
-//! long as doing so complies with this policy.
+//! The strict release line uses Rust 2024 and requires Rust `1.100` or newer.
 #![doc(
   html_logo_url = "https://raw.githubusercontent.com/tokio-rs/tracing/main/assets/logo-type.png",
   html_favicon_url = "https://raw.githubusercontent.com/tokio-rs/tracing/main/assets/favicon.ico",
@@ -467,6 +458,22 @@
 /// fn my_function(arg: usize) -> Result<(), std::io::Error> {
 ///   Ok(())
 /// }
+/// ```
+///
+/// Enable the `valuable` feature and compile with `--cfg tracing_unstable` to record structured
+/// results. Choose the representation of the success and error fields independently.
+///
+/// ```
+/// # #[cfg(all(tracing_unstable, feature = "valuable"))] {
+/// use tracing_attributes::instrument;
+///
+/// #[instrument(ret(Valuable), err(Valuable))]
+/// fn parse_count(text: &str) -> Result<u32, String> {
+///   text.parse::<u32>().map_err(|error| error.to_string())
+/// }
+/// # let _accepted = parse_count("12");
+/// # let _rejected = parse_count("many");
+/// # }
 /// ```
 ///
 /// If a `target` is specified, both the `ret` and `err` arguments will emit outputs to

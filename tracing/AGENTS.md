@@ -23,9 +23,10 @@
 - `tests/macros.rs` (~70k) and `tests/span.rs`/`tests/event.rs` assert exact emitted output via `tracing-mock`. `tests/multiple_max_level_hints.rs` and `tests/max_level_hint.rs` cover level-hint propagation. `tests/subscriber_registration.rs` covers a subscriber that refuses registration; `tests/global_registration.rs` covers the same for the global default and is its own test binary with one test, because the global default can be set once per process.
 - Two **non-workspace** test crates must be entered to run (each has its own `[workspace]`); they enable filtering features that would otherwise leak into the whole graph:
   ```bash
-  (cd tracing/test_static_max_level_features && cargo test)   # built with max_level_debug + release_max_level_info
-  (cd tracing/test-log-support && cargo test)                 # built with log + log-always
+  (cd tracing/test_static_max_level_features && cargo test && cargo test --release)
+  (cd tracing/test-log-support && cargo test && cargo test --no-default-features)
   ```
+- Exercise the inclusive static level limit in both profiles. Keep the ordinary `log` case alongside `log-always` so a subscriber suppresses only ordinary forwarding. Check that field expressions run once across accepted routes and never when both routes reject the event.
 - Benches (`harness = false`, criterion) are the perf surface: `dispatch_get_clone`, `dispatch_get_ref`, `empty_span`, `enter_span`, `event`, `span_fields`, `span_no_fields`, `span_repeated`, plus `baseline`. `benches/shared.rs` is shared support, not a `[[bench]]`.
 
 ## Gotchas

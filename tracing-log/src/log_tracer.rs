@@ -25,6 +25,8 @@
 //! [builder]: LogTracer::builder()
 //! [ignore]: Builder::ignore_crate()
 pub use log::SetLoggerError;
+#[cfg(test)]
+use parking_lot::Mutex;
 use tracing_core::dispatcher;
 use tracing_core::dispatcher::Operation;
 
@@ -351,6 +353,11 @@ impl Default for Builder {
   }
 }
 
+/// Registering a dispatcher rebuilds every callsite and invalidates cached log interest.
+/// Keep registration, cache observations, and dispatcher teardown in the same test scope.
+#[cfg(test)]
+static INTEREST: Mutex<()> = Mutex::new(());
+
 #[cfg(test)]
 mod tests {
   use std::num::NonZeroU64;
@@ -385,6 +392,7 @@ mod tests {
   use tracing_core::span::Record;
   use tracing_core::subscriber::SubscriberResult;
 
+  use super::INTEREST;
   use super::LogTracer;
   use crate::NormalizeEvent as _;
 
@@ -459,6 +467,7 @@ mod tests {
 
   #[test]
   fn enabled_respects_tracing_max_level_and_ignored_targets() -> Result<(), TestError> {
+    let _interest = INTEREST.lock();
     let captured = Arc::new(CapturedEvents::default());
     let subscriber = CapturingSubscriber {
       captured,
@@ -487,6 +496,7 @@ mod tests {
 
   #[test]
   fn log_forwards_enabled_records_and_filters_disabled_records() -> Result<(), TestError> {
+    let _interest = INTEREST.lock();
     let captured = Arc::new(CapturedEvents::default());
     let subscriber = CapturingSubscriber {
       captured:  Arc::clone(&captured),

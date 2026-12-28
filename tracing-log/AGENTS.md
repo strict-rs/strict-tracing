@@ -8,6 +8,7 @@
 - `NormalizeEvent` (impl'd for `Event`) lets subscribers recover full metadata from a log-sourced event: `is_log()` checks the callsite identity, and `normalized_metadata()` returns owned `NormalizedMetadata` (file/line/module/target) by replaying the event's fields through `LogVisitor`. Use `NormalizedMetadata::as_metadata()` when a short-lived `Metadata<'_>` view is required; do not fabricate lifetimes or reintroduce unsafe string casts.
 - `log_tracer.rs` defines `LogTracer` (a `log::Log` impl that forwards records to `tracing`) and its `Builder` (`ignore_crate`/`ignore_all`, `with_max_level`, and — under `interest-cache` — `with_interest_cache`). `init`/`init_with_filter` install it as the global `log` logger.
 - `log_tracer/interest_cache.rs` (the `interest-cache` feature) backs `InterestCacheConfig` (`Copy`/`Clone`) with a per-thread `ahash`/`lru` `LruCache` keyed on level+target, short-circuiting `LogTracer::enabled` for repeated callsites. A sentinel callsite bumps an epoch when `tracing-core` rebuilds interests so thread-local caches reset.
+- Query subscriber interest directly when a callback reenters the cache or a destructor logs after the thread-local cache has been destroyed. Preserve both positive and negative interest decisions.
 
 ## Features
 

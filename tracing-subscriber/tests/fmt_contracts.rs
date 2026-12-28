@@ -14,12 +14,16 @@ mod tests {
 
   use parking_lot::Mutex;
   use tracing_core::subscriber::SubscriberError;
+  use tracing_test::teardown::ThreadFailure;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
     /// The subscriber could not be registered as a dispatcher.
     #[error(transparent)]
     Registration(#[from] SubscriberError),
+    /// Keep thread creation and join failures distinct from formatter results.
+    #[error(transparent)]
+    Worker(#[from] ThreadFailure),
     /// A boolean expectation failed.
     #[error(transparent)]
     Condition(#[from] strict_test_support::ConditionFailure),
@@ -196,17 +200,8 @@ mod tests {
         tracing::debug!(target: "fmt_contracts::full", event_field = "value", "full child event");
       })
     });
-    let Ok(handle) = spawn else {
-      return ensure(false, "named formatter test thread should spawn")
-        .map(drop)
-        .map_err(TestError::from);
-    };
-    let Ok(registered) = handle.join() else {
-      return ensure(false, "named formatter test thread should not panic")
-        .map(drop)
-        .map_err(TestError::from);
-    };
-    registered?;
+    let handle = spawn.map_err(ThreadFailure::Spawn)?;
+    handle.join().map_err(ThreadFailure::Panic)??;
 
     let output = writer.output();
     ensure_contains(
@@ -256,6 +251,65 @@ mod tests {
       output,
       String::from("event_field=\"value\""),
       "full formatter includes event fields",
+    )
+    .map(drop)
+    .map_err(TestError::from)
+  }
+
+  #[test]
+  fn thread_name_padding_can_be_disabled_for_full_and_compact_output() -> Result<(), TestError> {
+    use tracing::Dispatch;
+    use tracing::dispatcher;
+
+    let output = MemoryWriter::default();
+    let builder = |padding| {
+      Subscriber::builder()
+        .with_writer(output.clone())
+        .without_time()
+        .with_ansi(false)
+        .with_level(false)
+        .with_target(false)
+        .with_thread_names(true)
+        .with_thread_names_padding(padding)
+    };
+    let aligned = Dispatch::new(builder(true).finish())?;
+    let full = Dispatch::new(builder(false).finish())?;
+    let compact = Dispatch::new(builder(false).compact().finish())?;
+    for (name, dispatch, label) in [
+      ("long-worker", aligned.clone(), "aligned"),
+      ("x", aligned, "aligned"),
+      ("x", full, "full"),
+      ("x", compact, "compact"),
+    ] {
+      let handle = thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(move || dispatcher::with_default(&dispatch, || tracing::info!("{label}")))
+        .map_err(ThreadFailure::Spawn)?;
+      handle.join().map_err(ThreadFailure::Panic)?;
+    }
+    let rendered = output.output();
+    ensure_contains(
+      rendered.clone(),
+      "long-worker aligned\n".to_owned(),
+      "a long name sets the minimum column width",
+    )
+    .map(drop)?;
+    ensure_contains(
+      rendered.clone(),
+      "          x aligned\n".to_owned(),
+      "shorter names align when padding is enabled",
+    )
+    .map(drop)?;
+    ensure_lacks(
+      rendered.clone(),
+      " x full".to_owned(),
+      "no extra spaces precede the unpadded full name",
+    )
+    .map(drop)?;
+    ensure_contains(
+      rendered,
+      "\nx full\nx compact\n".to_owned(),
+      "both formatters omit padding on request",
     )
     .map(drop)
     .map_err(TestError::from)

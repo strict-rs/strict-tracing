@@ -199,8 +199,8 @@ pub(super) fn configure(new_config: Option<InterestCacheConfig>) {
   clippy::single_call_fn,
   reason = "interest-cache lookup remains a narrow crate-local boundary while cache state stays private"
 )]
-pub(super) fn try_cache(metadata: &Metadata<'_>, callback: impl FnOnce() -> bool) -> bool {
-  STATE.with(|state_cell| {
+pub(super) fn try_cache(metadata: &Metadata<'_>, mut callback: impl FnMut() -> bool) -> bool {
+  let cached = STATE.try_with(|state_cell| {
     let Ok(mut state) = state_cell.try_borrow_mut() else {
       return callback();
     };
@@ -270,7 +270,10 @@ pub(super) fn try_cache(metadata: &Metadata<'_>, callback: impl FnOnce() -> bool
     let _previous = cache.put(key, target_hash | u64::from(interest));
 
     interest
-  })
+  });
+  // A destructor can log after this thread has dropped its cache. Ask the
+  // dispatcher directly, as on a reentrant lookup.
+  cached.unwrap_or_else(|_unavailable| callback())
 }
 
 /// Encode a `log` level into the low bits of an interest-cache key.
@@ -292,12 +295,20 @@ const fn level_key(level: Level) -> usize {
 mod tests {
 
   use std::any;
+  use std::fmt::Debug;
+  use std::io;
   use std::str;
   use std::str::from_utf8;
   use std::thread;
   /// Native failures from these behavioral checks.
   #[derive(Debug, thiserror::Error)]
   enum TestError {
+    /// A worker could not start.
+    #[error(transparent)]
+    Spawn(#[from] io::Error),
+    /// A dispatcher could not register its subscriber.
+    #[error(transparent)]
+    Registration(#[from] SubscriberError),
     /// A worker panicked; preserve the native join payload.
     #[error("{context}: {payload:?}")]
     Thread {
@@ -324,19 +335,16 @@ mod tests {
   use strict_test_support::ensure_eq;
   use strict_test_support::ensure_ok;
   use strict_test_support::ensure_some;
+  use tracing_core::Dispatch;
+  use tracing_core::subscriber::NoSubscriber;
+  use tracing_core::subscriber::SubscriberError;
 
   use super::*;
+  use crate::log_tracer::INTEREST;
 
   /// Increment a test counter without using unchecked arithmetic.
   fn increment(counter: &mut usize) {
     *counter = counter.saturating_add(1);
-  }
-
-  fn lock_for_test() -> impl Drop {
-    // We need to make sure only one test runs at a time.
-    static LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
-
-    LOCK.lock()
   }
 
   fn configure_for_test(config: InterestCacheConfig) {
@@ -344,13 +352,16 @@ mod tests {
   }
 
   fn run_in_worker(callback: impl FnOnce() -> Result<(), TestError> + Send + 'static) -> Result<(), TestError> {
-    thread::spawn(callback).join().map_err(|payload| TestError::Thread {
-      payload,
-      context: "worker thread must not panic",
-    })?
+    thread::Builder::new()
+      .spawn(callback)?
+      .join()
+      .map_err(|payload| TestError::Thread {
+        payload,
+        context: "worker thread must not panic",
+      })?
   }
 
-  fn observe_cache(callback: impl FnOnce() -> bool, metadata: &Metadata<'_>) {
+  fn observe_cache(callback: impl FnMut() -> bool, metadata: &Metadata<'_>) {
     let _cached = try_cache(metadata, callback);
   }
 
@@ -447,7 +458,7 @@ mod tests {
 
   #[test]
   fn test_when_disabled_the_callback_is_always_called() -> Result<(), TestError> {
-    let _lock = lock_for_test();
+    let _interest = INTEREST.lock();
 
     configure(None);
 
@@ -463,7 +474,7 @@ mod tests {
 
   #[test]
   fn test_when_enabled_the_callback_is_called_only_once_for_a_high_enough_verbosity() -> Result<(), TestError> {
-    let _lock = lock_for_test();
+    let _interest = INTEREST.lock();
 
     configure_for_test(InterestCacheConfig::default().with_min_verbosity(Level::Debug));
 
@@ -479,7 +490,7 @@ mod tests {
 
   #[test]
   fn test_when_core_interest_cache_is_rebuilt_this_cache_is_also_flushed() -> Result<(), TestError> {
-    let _lock = lock_for_test();
+    let _interest = INTEREST.lock();
 
     configure_for_test(InterestCacheConfig::default().with_min_verbosity(Level::Debug));
 
@@ -492,8 +503,21 @@ mod tests {
   }
 
   #[test]
+  fn registering_a_dispatcher_invalidates_cached_interest() -> Result<(), TestError> {
+    let _interest = INTEREST.lock();
+    configure_for_test(InterestCacheConfig::default());
+
+    run_in_worker(|| {
+      let metadata = log::MetadataBuilder::new().level(Level::Debug).target("registration").build();
+      ensure_cached_after(&metadata, "the initial decision is shared by repeated lookups")?;
+      let _dispatch = Dispatch::new(NoSubscriber::default())?;
+      ensure_cached_after(&metadata, "registration requires one fresh decision for the same metadata")
+    })
+  }
+
+  #[test]
   fn test_when_enabled_the_callback_is_always_called_for_a_low_enough_verbosity() -> Result<(), TestError> {
-    let _lock = lock_for_test();
+    let _interest = INTEREST.lock();
 
     configure_for_test(InterestCacheConfig::default().with_min_verbosity(Level::Debug));
 
@@ -509,7 +533,7 @@ mod tests {
 
   #[test]
   fn test_different_log_levels_are_cached_separately() -> Result<(), TestError> {
-    let _lock = lock_for_test();
+    let _interest = INTEREST.lock();
 
     configure_for_test(InterestCacheConfig::default().with_min_verbosity(Level::Debug));
 
@@ -527,7 +551,7 @@ mod tests {
 
   #[test]
   fn test_different_log_targets_are_cached_separately() -> Result<(), TestError> {
-    let _lock = lock_for_test();
+    let _interest = INTEREST.lock();
 
     configure_for_test(InterestCacheConfig::default().with_min_verbosity(Level::Debug));
 
@@ -542,7 +566,7 @@ mod tests {
 
   #[test]
   fn test_when_cache_runs_out_of_space_the_callback_is_called_again() -> Result<(), TestError> {
-    let _lock = lock_for_test();
+    let _interest = INTEREST.lock();
 
     configure_for_test(
       InterestCacheConfig::default()
@@ -584,8 +608,29 @@ mod tests {
   }
 
   #[test]
+  fn reentrant_interest_does_not_replace_the_outer_decision() -> Result<(), impl Debug> {
+    let _interest = INTEREST.lock();
+    configure_for_test(InterestCacheConfig::default());
+    let metadata = log::MetadataBuilder::new().level(Level::Debug).target("reentrant").build();
+    let mut nested = Vec::new();
+    let outer = try_cache(&metadata, || {
+      for enabled in [false, true] {
+        nested.push(try_cache(&metadata, || enabled));
+      }
+      false
+    });
+    let cached = try_cache(&metadata, || true);
+    ensure_eq(
+      (nested, outer, cached),
+      (vec![false, true], false, false),
+      "nested decisions are independent and only the outer result enters the interest cache",
+    )
+    .map(drop)
+  }
+
+  #[test]
   fn test_cache_returns_previously_computed_value() -> Result<(), TestError> {
-    let _lock = lock_for_test();
+    let _interest = INTEREST.lock();
 
     configure_for_test(InterestCacheConfig::default().with_min_verbosity(Level::Debug));
 
@@ -622,7 +667,7 @@ mod tests {
 
   #[test]
   fn test_cache_handles_non_static_target_string() -> Result<(), TestError> {
-    let _lock = lock_for_test();
+    let _interest = INTEREST.lock();
 
     configure_for_test(InterestCacheConfig::default().with_min_verbosity(Level::Debug));
 

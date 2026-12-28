@@ -5,6 +5,8 @@ use std::pin::Pin;
 use std::task::Context;
 use std::task::Poll;
 
+pub mod teardown;
+
 /// A future that remains pending for a fixed number of polls before completing.
 #[derive(Debug)]
 pub struct PollN<T, E> {

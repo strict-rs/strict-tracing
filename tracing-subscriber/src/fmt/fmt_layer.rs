@@ -7,7 +7,6 @@ use core::any::type_name;
 use core::marker::PhantomData;
 use core::ops::Deref;
 use std::cell::RefCell;
-use std::cell::RefMut;
 use std::env;
 use std::io;
 use std::thread_local;
@@ -230,7 +229,7 @@ where
   /// # let _ = layer.with_subscriber(tracing_subscriber::registry::Registry::default());
   /// ```
   /// [`FormatEvent`]: format::FormatEvent
-  /// [`Event`]: tracing::Event
+  /// [`Event`]: tracing_core::Event
   /// [`Writer`]: format::Writer
   pub fn event_format<E2>(self, fmt_event: E2) -> Layer<S, N, E2, W>
   where
@@ -371,7 +370,7 @@ impl<S, N, E, W> Layer<S, N, E, W> {
   /// `FmtSpan::ALL`, for example, using this method to change to `FmtSpan::NONE` will cause an
   /// exit event for currently entered events not to be formatted
   ///
-  /// [lifecycle]: mod@tracing::span#the-span-lifecycle
+  /// [lifecycle]: https://docs.rs/tracing/latest/tracing/span/index.html#the-span-lifecycle
   pub const fn set_span_events(&mut self, kind: FmtSpan) {
     self.fmt_span = format::FmtSpanConfig {
       kind,
@@ -587,8 +586,8 @@ where
   ///
   /// [`timer`]: super::time::FormatTime
   /// [`time` module]: mod@super::time
-  /// [`UtcTime`]: super::time::UtcTime
-  /// [`LocalTime`]: super::time::LocalTime
+  /// [`UtcTime`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/time/struct.UtcTime.html
+  /// [`LocalTime`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/time/struct.LocalTime.html
   /// [`time` crate]: https://docs.rs/time/0.3
   pub fn with_timer<T2>(self, timer: T2) -> Layer<S, N, format::Format<L, T2>, W> {
     Layer {
@@ -718,6 +717,18 @@ where
   pub fn with_thread_names(self, display_thread_names: bool) -> Self {
     Self {
       fmt_event: self.fmt_event.with_thread_names(display_thread_names),
+      ..self
+    }
+  }
+
+  /// Controls alignment of displayed thread names in full and compact output.
+  ///
+  /// The default pads shorter names to the longest observed name. Disable padding
+  /// to print names at their original width. See [`Self::with_thread_names`].
+  #[must_use]
+  pub fn with_thread_names_padding(self, pad_thread_name: bool) -> Self {
+    Self {
+      fmt_event: self.fmt_event.with_thread_names_padding(pad_thread_name),
       ..self
     }
   }
@@ -895,6 +906,9 @@ where
 pub struct FormattedFields<E: ?Sized> {
   /// The rendered field string.
   fields:             String,
+  /// The span's declarations distinguish user fields from generated JSON keys on later updates.
+  #[cfg(feature = "json")]
+  pub(in crate::fmt) declared: Option<&'static field::FieldSet>,
   /// Associates this field string with its field formatter type.
   _format_fields:     PhantomData<fn(E)>,
   /// Whether ANSI escapes were enabled when the fields were formatted.
@@ -903,32 +917,9 @@ pub struct FormattedFields<E: ?Sized> {
   was_ansi_sanitized: bool,
 }
 
-/// A mutable event-formatting buffer borrowed from thread-local storage or allocated as a fallback.
-enum EventBuffer<'a> {
-  /// A successfully borrowed thread-local buffer.
-  ThreadLocal(RefMut<'a, String>),
-  /// An owned fallback buffer used during recursive formatter entry.
-  Fallback(String),
-}
-
-impl EventBuffer<'_> {
-  /// Returns mutable access to the underlying string buffer.
-  fn as_mut_string(&mut self) -> &mut String {
-    match *self {
-      Self::ThreadLocal(ref mut buffer) => buffer,
-      Self::Fallback(ref mut buffer) => buffer,
-    }
-  }
-}
-
 impl<E: ?Sized> Default for FormattedFields<E> {
   fn default() -> Self {
-    Self {
-      _format_fields:     PhantomData,
-      was_ansi:           Default::default(),
-      was_ansi_sanitized: true,
-      fields:             String::default(),
-    }
+    Self::new(String::new())
   }
 }
 
@@ -942,6 +933,8 @@ impl<E: ?Sized> FormattedFields<E> {
   pub fn new(fields: String) -> Self {
     Self {
       fields,
+      #[cfg(feature = "json")]
+      declared: None,
       was_ansi: false,
       was_ansi_sanitized: true,
       _format_fields: PhantomData,
@@ -953,9 +946,17 @@ impl<E: ?Sized> FormattedFields<E> {
   /// The returned [`format::Writer`] can be used with the
   /// [`FormatFields::format_fields`] method.
   pub fn as_writer(&mut self) -> format::Writer<'_> {
-    format::Writer::new(&mut self.fields)
+    let writer = format::Writer::new(&mut self.fields)
       .with_ansi(self.was_ansi)
-      .with_ansi_sanitization(self.was_ansi_sanitized)
+      .with_ansi_sanitization(self.was_ansi_sanitized);
+    #[cfg(feature = "json")]
+    {
+      writer.with_declared_fields(self.declared)
+    }
+    #[cfg(not(feature = "json"))]
+    {
+      writer
+    }
   }
 
   /// Returns the formatted field string.
@@ -992,6 +993,8 @@ impl<E: ?Sized> Clone for FormattedFields<E> {
   fn clone(&self) -> Self {
     Self {
       fields:             self.fields.clone(),
+      #[cfg(feature = "json")]
+      declared:           self.declared,
       _format_fields:     PhantomData,
       was_ansi:           self.was_ansi,
       was_ansi_sanitized: self.was_ansi_sanitized,
@@ -1001,7 +1004,10 @@ impl<E: ?Sized> Clone for FormattedFields<E> {
 
 impl<E: ?Sized> fmt::Debug for FormattedFields<E> {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.debug_struct("FormattedFields")
+    let mut fields = f.debug_struct("FormattedFields");
+    #[cfg(feature = "json")]
+    let _declared = fields.field("declared", &self.declared);
+    fields
       .field("fields", &self.fields)
       .field("formatter", &format_args!("{}", type_name::<E>()))
       .field("was_ansi", &self.was_ansi)
@@ -1051,13 +1057,17 @@ where
   ///
   /// This is the step of a span-field update that can fail. Nothing stored is touched here, so
   /// a formatting error leaves the fields a span already has as they were.
-  fn format_stored_fields<R: RecordFields>(&self, span_name: &str, fields: R) -> SubscriberResult<FormattedFields<N>> {
-    let mut formatted = FormattedFields::<N>::new(String::new());
-    formatted.was_ansi = self.flags.is_ansi();
-    formatted.was_ansi_sanitized = self.flags.ansi_sanitization();
+  fn format_stored_fields<R: RecordFields>(&self, metadata: &'static Metadata<'static>, fields: R) -> SubscriberResult<FormattedFields<N>> {
+    let mut formatted = FormattedFields::<N> {
+      #[cfg(feature = "json")]
+      declared: Some(metadata.fields()),
+      was_ansi: self.flags.is_ansi(),
+      was_ansi_sanitized: self.flags.ansi_sanitization(),
+      ..FormattedFields::default()
+    };
     match self.fmt_fields.format_fields(formatted.as_writer(), fields) {
       Ok(()) => Ok(formatted),
-      Err(fmt::Error) => Err(Self::unformatted_fields(span_name)),
+      Err(fmt::Error) => Err(Self::unformatted_fields(metadata.name())),
     }
   }
 
@@ -1087,7 +1097,7 @@ where
     let stored = if extensions.contains::<FormattedFields<N>>() {
       Ok(())
     } else {
-      self.format_stored_fields(attrs.metadata().name(), attrs).map(|fields| {
+      self.format_stored_fields(attrs.metadata(), attrs).map(|fields| {
         let _previous = extensions.insert(fields);
       })
     };
@@ -1132,7 +1142,7 @@ where
 
     // The span has no stored fields yet. The lock is kept from the check above to this
     // insertion, so two records on one span cannot both find it empty.
-    let fields = self.format_stored_fields(span.name(), values)?;
+    let fields = self.format_stored_fields(span.metadata(), values)?;
     let _previous = extensions.insert(fields);
     drop(extensions);
     Ok(())
@@ -1237,13 +1247,8 @@ where
         static BUF: RefCell<String> = const { RefCell::new(String::new()) };
     }
 
-    BUF.with(|thread_local_cell| {
-      let mut event_buffer = thread_local_cell
-        .try_borrow_mut()
-        .map_or_else(|_| EventBuffer::Fallback(String::new()), EventBuffer::ThreadLocal);
-      let buf = event_buffer.as_mut_string();
-
-      let format_context = self.make_ctx(ctx, event);
+    let format_context = self.make_ctx(ctx, event);
+    let write_event = |buf: &mut String| {
       let written = match self.fmt_event.format_event(
         &format_context,
         format::Writer::new(buf)
@@ -1275,7 +1280,14 @@ where
 
       buf.clear();
       written
-    })
+    };
+
+    // Reentrant formatting and thread teardown both make the shared buffer
+    // unavailable. A failed write still returns its original subscriber error.
+    BUF.try_with(|cell| cell.try_borrow_mut().ok().map(|mut buf| write_event(&mut buf)))
+      .ok()
+      .flatten()
+      .unwrap_or_else(|| write_event(&mut String::new()))
   }
 
   fn downcast_ref_by_id(&self, id: TypeId) -> Option<&dyn Any> {
@@ -1418,32 +1430,10 @@ where
     self.ctx.event_span(self.event)
   }
 
-  /// Returns an iterator over the [stored data] for all the spans in the
-  /// current context, starting with the specified span and ending with the
-  /// root of the trace tree and ending with the current span.
+  /// Returns [stored spans](crate::registry::SpanRef) from the specified span to the root.
   ///
-  /// This is equivalent to the [`Context::span_scope`] method.
-  ///
-  /// <div class="information">
-  ///     <div class="tooltip ignore" style="">ⓘ<span class="tooltiptext">Note</span></div>
-  /// </div>
-  /// <div class="example-wrap" style="display:inline-block">
-  /// <pre class="ignore" style="white-space:normal;font:inherit;">
-  /// <strong>Note</strong>: Compared to <a href="#method.scope"><code>scope</code></a> this
-  /// returns the spans in reverse order (from leaf to root). Use
-  /// <a href="../registry/struct.Scope.html#method.root_to_leaf"><code>Scope::root_to_leaf</code></
-  /// a> in case root-to-leaf ordering is desired.
-  /// </pre></div>
-  ///
-  /// <div class="example-wrap" style="display:inline-block">
-  /// <pre class="ignore" style="white-space:normal;font:inherit;">
-  /// <strong>Note</strong>: This requires the wrapped subscriber to implement the
-  /// <a href="../registry/trait.LookupSpan.html"><code>LookupSpan</code></a> trait.
-  /// See the documentation on <a href="./struct.Context.html"><code>Context</code>'s
-  /// declaration</a> for details.
-  /// </pre></div>
-  ///
-  /// [stored data]: crate::registry::SpanRef
+  /// The subscriber must implement [`LookupSpan`]. As with [`Context::span_scope`],
+  /// use [`registry::Scope::root_to_leaf`] to visit the root first.
   #[must_use]
   pub fn span_scope(&self, id: Id) -> Option<registry::Scope<'_, S>>
   where
@@ -1452,30 +1442,10 @@ where
     self.ctx.span_scope(id)
   }
 
-  /// Returns an iterator over the [stored data] for all the spans in the
-  /// event's span context, starting with its parent span and ending with the
-  /// root of the trace tree.
+  /// Returns the scope of the event being formatted, starting with its parent span.
   ///
-  /// This is equivalent to calling the [`Context::event_scope`] method and
-  /// passing the event currently being formatted.
-  ///
-  /// <div class="example-wrap" style="display:inline-block">
-  /// <pre class="ignore" style="white-space:normal;font:inherit;">
-  /// <strong>Note</strong>: Compared to <a href="#method.scope"><code>scope</code></a> this
-  /// returns the spans in reverse order (from leaf to root). Use
-  /// <a href="../registry/struct.Scope.html#method.root_to_leaf"><code>Scope::root_to_leaf</code></
-  /// a> in case root-to-leaf ordering is desired.
-  /// </pre></div>
-  ///
-  /// <div class="example-wrap" style="display:inline-block">
-  /// <pre class="ignore" style="white-space:normal;font:inherit;">
-  /// <strong>Note</strong>: This requires the wrapped subscriber to implement the
-  /// <a href="../registry/trait.LookupSpan.html"><code>LookupSpan</code></a> trait.
-  /// See the documentation on <a href="./struct.Context.html"><code>Context</code>'s
-  /// declaration</a> for details.
-  /// </pre></div>
-  ///
-  /// [stored data]: crate::registry::SpanRef
+  /// [`Context::event_scope`] looks up the event's parent through [`LookupSpan`].
+  /// Use [`registry::Scope::root_to_leaf`] to reverse the order.
   #[must_use]
   pub fn event_scope(&self) -> Option<registry::Scope<'_, S>>
   where

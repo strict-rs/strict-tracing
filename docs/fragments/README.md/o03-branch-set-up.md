@@ -1,7 +1,8 @@
-### Branch set-up
+### Choose a package family
 
-- [`main`](https://github.com/tokio-rs/tracing/tree/main) - Default branch, crates.io releases are done from this branch. This was previously the
-  `v0.1.x` branch.
-- [`v0.2.x`](https://github.com/tokio-rs/tracing/tree/v0.2.x) - Branch containing the as-yet unreleased 0.2 version of `tracing-core`, `tracing`, and
-  all the other tracing crates that depend on these versions. This was previously the `master`
-  branch.
+| Branch | Registry | Subscriber contract |
+|---|---|---|
+| `strict` | `cargo-strict` | Use the `0.5` packages together. Handle registration errors before emitting events. |
+| `upgrade` | `cargo-upgrade` | Use the upstream-compatible family with each crate's own version. |
+
+Configure the selected registry in Cargo before resolving dependencies. Use one source for the runtime, core, subscriber, and integration crates. A subscriber compiled against a different copy of `tracing-core` cannot receive the runtime's events. The crates.io badges and docs.rs links refer to the [upstream project](https://github.com/tokio-rs/tracing).

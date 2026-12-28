@@ -133,13 +133,16 @@ use crate::layer;
 /// use tracing_subscriber::prelude::*;
 /// # fn docs() -> Result<(), Box<dyn std::error::Error>> {
 ///
-/// // A layer that logs events to stdout using the human-readable "pretty"
-/// // format.
-/// let stdout_log = fmt::layer().pretty();
+/// // Use the pretty formatter on stdout when available.
+/// let stdout_log = fmt::layer();
+/// #[cfg(feature = "ansi")]
+/// let stdout_log = stdout_log.pretty();
 ///
-/// // A layer that logs events to a file, using the JSON format.
+/// // Write to a file, using JSON when available.
 /// let file = File::create("debug_log.json")?;
-/// let debug_log = fmt::layer().with_writer(Arc::new(file)).json();
+/// let debug_log = fmt::layer().with_writer(Arc::new(file));
+/// #[cfg(feature = "json")]
+/// let debug_log = debug_log.json();
 ///
 /// tracing_subscriber::registry()
 ///     // Only log INFO and above to stdout, unless the span or event
@@ -175,7 +178,7 @@ use crate::layer;
 /// [global]: crate::layer#global-filtering
 /// [filtering]: crate::layer#filtering-with-layers
 /// [`env_logger` crate]: https://docs.rs/env_logger/0.9.0/env_logger/index.html#enabling-logging
-/// [`EnvFilter`]: crate::filter::EnvFilter
+/// [`EnvFilter`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Targets(DirectiveSet<StaticDirective>);
 
@@ -431,6 +434,8 @@ impl Targets {
   ///
   /// [target]: tracing_core::Metadata::target
   /// [`module_path!`]: std::module_path!
+  /// [`tracing::event!`]: https://docs.rs/tracing/latest/tracing/macro.event.html
+  /// [`tracing::span!`]: https://docs.rs/tracing/latest/tracing/macro.span.html
   #[must_use]
   pub fn would_enable(&self, target: &str, level: Level) -> bool {
     // "Correct" to call because `Targets` only produces `StaticDirective`'s with NO

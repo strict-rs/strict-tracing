@@ -1,6 +1,7 @@
 [package]
 name = "tracing-futures"
-publish = ["strict"]
+publish = ["cargo-strict"]
+include.workspace = true
 version.workspace = true
 authors = ["Eliza Weisman <eliza@buoyant.io>", "Tokio Contributors <team@tokio.rs>"]
 edition = { workspace = true }

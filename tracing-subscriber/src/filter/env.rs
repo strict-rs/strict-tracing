@@ -576,10 +576,12 @@ impl EnvFilter {
         return true;
       }
 
-      let Ok(scope) = self.scope.get_or_default().try_borrow() else {
+      // Only entering a span creates a scope. A thread-local destructor may
+      // still emit an event after the thread's scope has gone away.
+      let Ok(scope) = self.scope.get().map(RefCell::try_borrow).transpose() else {
         return false;
       };
-      if scope.iter().any(|filter| filter >= level) {
+      if scope.is_some_and(|stack| stack.iter().any(|filter| filter >= level)) {
         return true;
       }
     }
@@ -657,7 +659,8 @@ impl EnvFilter {
       return;
     }
     if self.cares_about_span(id)
-      && let Ok(mut scope) = self.scope.get_or_default().try_borrow_mut()
+      && let Some(cell) = self.scope.get()
+      && let Ok(mut scope) = cell.try_borrow_mut()
     {
       let _exited = scope.pop();
     }

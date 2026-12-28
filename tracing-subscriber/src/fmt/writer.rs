@@ -569,7 +569,7 @@ type BoxedMakeWriter = Box<dyn for<'a> MakeWriter<'a, Writer = BoxedDynWrite<'a>
 /// }
 /// ```
 ///
-/// [`Subscriber`]: tracing::Subscriber
+/// [`Subscriber`]: tracing_core::Subscriber
 /// [`io::Write`]: std::io::Write
 pub struct BoxMakeWriter {
   /// The erased writer factory.

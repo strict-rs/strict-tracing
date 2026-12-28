@@ -1,6 +1,7 @@
 [package]
 name = "tracing-appender"
-publish = ["strict"]
+publish = ["cargo-strict"]
+include.workspace = true
 version.workspace = true
 authors = [
     "Zeki Sherif <zekshi@amazon.com>",

@@ -30,10 +30,10 @@
 //!
 //! ## Filtering Events with Environment Variables
 //!
-//! The default subscriber installed by [`try_init`] enables you to filter events
-//! at runtime using environment variables (using the [`EnvFilter`]).
-//!
-//! The filter syntax is a superset of the [`env_logger`] syntax.
+//! The default subscriber installed by [`try_init`] reads `RUST_LOG`.
+//! With `env-filter` enabled, [`EnvFilter`] supports a superset of the
+//! [`env_logger`] syntax. Otherwise, [`crate::filter::Targets`] accepts
+//! target and level directives.
 //!
 //! For example:
 //! - Setting `RUST_LOG=debug` enables all `Span`s and `Event`s set to the log level `DEBUG` or
@@ -84,8 +84,7 @@
 //!
 //! * [`format::Json`]: Outputs newline-delimited JSON logs. This is intended for production use
 //!   with systems where structured logs are consumed as JSON by analysis and viewing tools. The
-//!   JSON output is not optimized for human readability. See [here](format::Json#example-output)
-//!   for sample output.
+//!   [sample JSON output](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/format/struct.Json.html#example-output) illustrates the fields produced by the `json` feature.
 //!
 //! ### Customizing Formatters
 //!
@@ -126,17 +125,20 @@
 //!
 //! ## Filters
 //!
-//! If you want to filter the `tracing` `Events` based on environment
-//! variables, you can use the [`EnvFilter`] as follows:
+//! Enable `env-filter` to use [`EnvFilter`] for directives in `RUST_LOG`.
+//! For simple target and level directives, you can also parse [`crate::filter::Targets`].
 //!
 //! ```rust
-//! use tracing_subscriber::EnvFilter;
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! # use tracing_subscriber::prelude::*;
+//! #[cfg(feature = "env-filter")]
+//! let filter = tracing_subscriber::EnvFilter::from_default_env();
 //!
-//! let filter = EnvFilter::from_default_env();
+//! #[cfg(not(feature = "env-filter"))]
+//! let filter = "info,my_crate=trace".parse::<tracing_subscriber::filter::Targets>()?;
+//! # tracing_subscriber::registry().with(filter).try_init()?;
+//! # Ok(()) }
 //! ```
-//!
-//! As mentioned above, the [`EnvFilter`] allows `Span`s and `Event`s to
-//! be filtered at runtime by setting the `RUST_LOG` environment variable.
 //!
 //! You can find the other available [`filter`]s in the documentation.
 //!
@@ -160,27 +162,31 @@
 //!
 //! ### Composing Layers
 //!
-//! Composing an [`EnvFilter`] `Layer` and a [format `Layer`][super::fmt::Layer]:
+//! Compose a filter and a [format `Layer`][super::fmt::Layer]. Use [`EnvFilter`] when enabled and an `INFO` threshold otherwise.
 //!
 //! ```rust
-//! use tracing_subscriber::EnvFilter;
 //! use tracing_subscriber::fmt;
 //! use tracing_subscriber::prelude::*;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>> {
 //! let fmt_layer = fmt::layer().with_target(false);
+//! #[cfg(feature = "env-filter")]
+//! use tracing_subscriber::EnvFilter;
+//! #[cfg(feature = "env-filter")]
 //! let filter_layer = EnvFilter::try_from_default_env().or_else(|_| EnvFilter::try_new("info"))?;
+//! #[cfg(not(feature = "env-filter"))]
+//! let filter_layer = tracing_subscriber::filter::LevelFilter::INFO;
 //!
 //! tracing_subscriber::registry().with(filter_layer).with(fmt_layer).try_init()?;
 //! # Ok(()) }
 //! ```
 //!
-//! [`EnvFilter`]: super::filter::EnvFilter
+//! [`EnvFilter`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html
+//! [`format::Json`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/format/struct.Json.html
 //! [`env_logger`]: https://docs.rs/env_logger/
 //! [`filter`]: super::filter
 //! [`FmtSubscriber`]: Subscriber
-//! [`Subscriber`]:
-//!     https://docs.rs/tracing/latest/tracing/trait.Subscriber.html
+//! [`Subscriber`]: tracing_core::Subscriber
 //! [`tracing`]: https://crates.io/crates/tracing
 //! [`fmt::format`]: mod@crate::fmt::format
 
@@ -298,14 +304,11 @@ pub struct SubscriberBuilder<N = format::DefaultFields, E = format::Format<forma
 /// use std::error::Error;
 ///
 /// fn init_subscriber() -> Result<(), Box<dyn Error + Send + Sync + 'static>> {
-///   tracing_subscriber::fmt()
-///         // Configure the subscriber to emit logs in JSON format.
-///         .json()
-///         // Configure the subscriber to flatten event fields in the output JSON objects.
-///         .flatten_event(true)
-///         // Set the subscriber as the default, returning an error if this fails.
-///         .try_init()?;
-///
+///   let builder = tracing_subscriber::fmt();
+///   // Flatten event fields when JSON output is enabled.
+///   #[cfg(feature = "json")]
+///   let builder = builder.json().flatten_event(true);
+///   builder.try_init()?;
 ///   Ok(())
 /// }
 /// ```
@@ -563,8 +566,8 @@ where
   ///
   /// [`timer`]: time::FormatTime
   /// [`time` module]: mod@time
-  /// [`UtcTime`]: time::UtcTime
-  /// [`LocalTime`]: time::LocalTime
+  /// [`UtcTime`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/time/struct.UtcTime.html
+  /// [`LocalTime`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/time/struct.LocalTime.html
   /// [`time` crate]: https://docs.rs/time/0.3
   pub fn with_timer<T2>(self, timer: T2) -> SubscriberBuilder<N, format::Format<L, T2>, F, W> {
     SubscriberBuilder {
@@ -722,6 +725,16 @@ where
   pub fn with_thread_names(self, display_thread_names: bool) -> Self {
     Self {
       inner: self.inner.with_thread_names(display_thread_names),
+      ..self
+    }
+  }
+
+  /// Sets whether full and compact output align thread names to the longest name seen.
+  ///
+  /// Padding is enabled by default and only applies with [`Self::with_thread_names`].
+  pub fn with_thread_names_padding(self, pad_thread_name: bool) -> Self {
+    Self {
+      inner: self.inner.with_thread_names_padding(pad_thread_name),
       ..self
     }
   }
@@ -974,8 +987,8 @@ impl<N, E, F, W> SubscriberBuilder<N, E, F, W> {
   /// let subscriber = fmt().with_max_level(LevelFilter::OFF).finish();
   /// ```
   /// [verbosity level]: tracing_core::Level
-  /// [`EnvFilter`]: struct@crate::filter::EnvFilter
-  /// [`with_env_filter`]: fn@Self::with_env_filter
+  /// [`EnvFilter`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html
+  /// [`with_env_filter`]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/struct.SubscriberBuilder.html#method.with_env_filter
   pub fn with_max_level(self, filter_config: impl Into<LevelFilter>) -> SubscriberBuilder<N, E, LevelFilter, W> {
     let filter = filter_config.into();
     SubscriberBuilder {
@@ -1165,7 +1178,7 @@ impl<N, E, F, W> SubscriberBuilder<N, E, F, W> {
 ///
 /// [`LogTracer`]:
 ///     https://docs.rs/tracing-log/0.1.0/tracing_log/struct.LogTracer.html
-/// [`RUST_LOG` environment variable]: crate::filter::EnvFilter::DEFAULT_ENV
+/// [`RUST_LOG` environment variable]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html#associatedconstant.DEFAULT_ENV
 #[allow(
   clippy::single_call_fn,
   reason = "public initialization helper is part of the documented formatting subscriber API"

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`tracing-macros` is an **experimental, unreleased** crate (`version = 0.1.0`, `maintenance = experimental`) providing two convenience macros on top of `tracing`. Workspace-wide build/test/feature/commit conventions live in the root `AGENTS.md`.
+`tracing-macros` is an **experimental** crate providing two convenience macros on top of `tracing`. Workspace-wide build/test/feature/commit conventions live in the root `AGENTS.md`.
 
 ## Architecture
 

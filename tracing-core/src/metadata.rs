@@ -1035,73 +1035,11 @@ impl Error for ParseLevelFilterError {}
 
 // ==== Level and LevelFilter comparisons ====
 
-// /!\ BIG, IMPORTANT WARNING /!\
-// Do NOT mess with these implementations! They are hand-written for a reason!
-//
-// Since comparing `Level`s and `LevelFilter`s happens in a *very* hot path
-// (potentially, every time a span or event macro is hit, regardless of whether
-// or not is enabled), we *need* to ensure that these comparisons are as fast as
-// possible. Therefore, we have some requirements:
-//
-// 1. We want to do our best to ensure that rustc will generate integer-integer comparisons wherever
-//    possible.
-//
-//    The derived `Ord`/`PartialOrd` impls for `LevelFilter` will not do this,
-//    because `LevelFilter`s are represented by `Option<Level>`, rather than as
-//    a separate `#[repr(usize)]` enum. This was (unfortunately) necessary for
-//    backwards-compatibility reasons, as the  `tracing` crate's original
-//    version of `LevelFilter` defined `const fn` conversions between `Level`s
-//    and `LevelFilter`, so we're stuck with the `Option<Level>` repr.
-//    Therefore, we need hand-written `PartialOrd` impls that cast both sides of
-//    the comparison to `usize`s, to force the compiler to generate integer
-//    compares.
-//
-// 2. The hottest `Level`/`LevelFilter` comparison, the one that happens every time a callsite is
-//    hit, occurs *within the `tracing` crate's macros*. This means that the comparison is happening
-//    *inside* a crate that *depends* on `tracing-core`, not in `tracing-core` itself. The compiler
-//    will only inline function calls across crate boundaries if the called function is annotated
-//    with an `#[inline]` attribute, and we *definitely* want the comparison functions to be
-//    inlined: as previously mentioned, they should compile down to a single integer comparison on
-//    release builds, and it seems really sad to push an entire stack frame to call a function
-//    consisting of one `cmp` instruction!
-//
-//    Therefore, we need to ensure that all the comparison methods have
-//    `#[inline]` or `#[inline]` attributes. It's not sufficient to just
-//    add the attribute to `partial_cmp` in a manual implementation of the
-//    trait, since it's the comparison operators (`lt`, `le`, `gt`, and `ge`)
-//    that will actually be *used*, and the default implementation of *those*
-//    methods, which calls `partial_cmp`, does not have an inline annotation.
-//
-// 3. We need the comparisons to be inverted. The discriminants for the `LevelInner` enum are
-//    assigned in "backwards" order, with `TRACE` having the *lowest* value. However, we want
-//    `TRACE` to compare greater-than all other levels.
-//
-//    Why are the numeric values inverted? In order to ensure that `LevelFilter`
-//    (which, as previously mentioned, *has* to be internally represented by an
-//    `Option<Level>`) compiles down to a single integer value. This is
-//    necessary for storing the global max in an `AtomicUsize`, and for ensuring
-//    that we use fast integer-integer comparisons, as mentioned previously. In
-//    order to ensure this, we exploit the niche optimization. The niche
-//    optimization for `Option<{enum with a numeric repr}>` will choose
-//    `(HIGHEST_DISCRIMINANT_VALUE + 1)` as the representation for `None`.
-//    Therefore, the integer representation of `LevelFilter::OFF` (which is
-//    `None`) will be the number 5. `OFF` must compare higher than every other
-//    level in order for it to filter as expected. Since we want to use a single
-//    `cmp` instruction, we can't special-case the integer value of `OFF` to
-//    compare higher, as that will generate more code. Instead, we need it to be
-//    on one end of the enum, with `ERROR` on the opposite end, so we assign the
-//    value 0 to `ERROR`.
-//
-//    This *does* mean that when parsing `LevelFilter`s or `Level`s from
-//    `String`s, the integer values are inverted, but that doesn't happen in a
-//    hot path.
-//
-//    Note that we manually invert the comparisons by swapping the left-hand and
-//    right-hand side. Using `Ordering::reverse` generates significantly worse
-//    code (per Matt Godbolt's Compiler Explorer).
-//
-// Anyway, that's a brief history of why this code is the way it is. Don't
-// change it unless you know what you're doing.
+// These comparisons run in downstream event and span macros. Keep the operator
+// methods inline and compare the same explicit codes used by the atomic filter.
+// TRACE has code 0 and OFF has code 5, so swapping operands puts the most
+// verbose level last. The representation of Option<Level> can vary by compiler
+// without affecting the encoding, comparisons, or atomic storage.
 
 impl PartialEq<LevelFilter> for Level {
   #[inline]
@@ -1650,6 +1588,25 @@ mod tests {
     ensure("6".parse::<LevelFilter>().is_err(), "out-of-range numeric filters are rejected")
       .map(drop)
       .map_err(TestError::from)
+  }
+
+  #[test]
+  fn level_filter_ordering() -> Result<(), TestError> {
+    let mut previous = LevelFilter::OFF;
+    for level in [Level::ERROR, Level::WARN, Level::INFO, Level::DEBUG, Level::TRACE] {
+      let filter = LevelFilter::from_level(level);
+      ensure(LevelFilter::OFF < filter, "OFF is below every concrete filter").map(drop)?;
+      ensure(filter > LevelFilter::OFF, "every concrete filter is above OFF").map(drop)?;
+      ensure(LevelFilter::OFF < level, "OFF is below every level").map(drop)?;
+      ensure(level > LevelFilter::OFF, "every level is above OFF").map(drop)?;
+      ensure(previous < filter, "the next filter is more verbose").map(drop)?;
+      ensure(previous < level, "the next level is more verbose").map(drop)?;
+      if let Some(lower) = previous.into_level() {
+        ensure(lower < filter, "the previous level is less verbose than the next filter").map(drop)?;
+      }
+      previous = filter;
+    }
+    Ok(())
   }
 
   #[test]

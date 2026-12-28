@@ -6,25 +6,25 @@
 
 Application-level tracing for Rust.
 
-[![Crates.io][crates-badge]][crates-url]
-[![Documentation][docs-badge]][docs-url]
-[![Documentation (v0.2.x)][docs-v0.2.x-badge]][docs-v0.2.x-url]
+[![Upstream on crates.io][crates-badge]][crates-url]
+[![Upstream documentation][docs-badge]][docs-url]
+[![Upstream documentation (v0.2.x)][docs-v0.2.x-badge]][docs-v0.2.x-url]
 [![MIT licensed][mit-badge]][mit-url]
 [![Build Status][actions-badge]][actions-url]
 [![Discord chat][discord-badge]][discord-url]
 
-[Documentation][docs-url] | [Chat][discord-url]
+[Upstream documentation][docs-url] | [Chat][discord-url]
 
 [crates-badge]: https://img.shields.io/crates/v/tracing.svg
-[crates-url]: https://crates.io/crates/tracing/0.1.44
+[crates-url]: https://crates.io/crates/tracing/0.1.45
 [docs-badge]: https://docs.rs/tracing/badge.svg
-[docs-url]: https://docs.rs/tracing/0.1.44
+[docs-url]: https://docs.rs/tracing/0.1.45
 [docs-v0.2.x-badge]: https://img.shields.io/badge/docs-v0.2.x-blue
 [docs-v0.2.x-url]: https://tracing.rs/tracing
 [mit-badge]: https://img.shields.io/badge/license-MIT-blue.svg
 [mit-url]: LICENSE
 [actions-badge]: https://github.com/strict-rs/strict-tracing/actions/workflows/ci.yml/badge.svg
-[actions-url]:https://github.com/strict-rs/strict-tracing/actions/workflows/ci.yml
+[actions-url]: https://github.com/strict-rs/strict-tracing/actions/workflows/ci.yml
 [discord-badge]: https://img.shields.io/discord/500028886025895936?logo=discord&label=discord&logoColor=white
 [discord-url]: https://discord.gg/EeF3cQw
 
@@ -99,8 +99,8 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync + 'static>> {
 
 ```toml
 [dependencies]
-tracing = "0.1"
-tracing-subscriber = "0.3.0"
+tracing = { version = "0.5.0", registry = "cargo-strict" }
+tracing-subscriber = { version = "0.5.0", registry = "cargo-strict" }
 ```
 
 This subscriber will be used as the default in all threads for the remainder of the duration
@@ -203,7 +203,7 @@ pub fn shave_all(yaks: usize) -> usize {
 
 ```toml
 [dependencies]
-tracing = "0.1"
+tracing = { version = "0.5.0", registry = "cargo-strict" }
 ```
 
 Note: Libraries should *NOT* call `set_global_default()`, as this will cause
@@ -254,7 +254,7 @@ my_future
 is as long as the future's.
 
 The second, and preferred, option is through the
-[`#[instrument]`](https://docs.rs/tracing/0.1.44/tracing/attr.instrument.html)
+[`#[instrument]`](https://docs.rs/tracing/0.1.45/tracing/attr.instrument.html)
 attribute:
 
 ```rust
@@ -301,7 +301,7 @@ span.in_scope(|| {
 // Dropping the span will close it, indicating that it has ended.
 ```
 
-The [`#[instrument]`](https://docs.rs/tracing/0.1.44/tracing/attr.instrument.html) attribute macro
+The [`#[instrument]`](https://docs.rs/tracing/0.1.45/tracing/attr.instrument.html) attribute macro
 can reduce some of this boilerplate:
 
 ```rust
@@ -436,17 +436,7 @@ undergoing active development. They may be less stable than `tracing` and
 
 ## Supported Rust Versions
 
-Tracing is built against the latest stable release. The minimum supported
-version is 1.100. The current Tracing version is not guaranteed to build on Rust
-versions earlier than the minimum supported version.
-
-Tracing follows the same compiler support policies as the rest of the Tokio
-project. The current stable Rust compiler and the three most recent minor
-versions before it will always be supported. For example, if the current stable
-compiler version is 1.69, the minimum supported version will not be increased
-past 1.66, three minor versions prior. Increasing the minimum supported compiler
-version is not considered a semver breaking change as long as doing so complies
-with this policy.
+The strict release line uses Rust 2024 and requires Rust `1.100` or newer.
 
 ## License
 

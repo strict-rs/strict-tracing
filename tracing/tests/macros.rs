@@ -18,6 +18,7 @@ mod tests {
   use ::std::fmt;
   use ::std::fmt::Display;
   use ::std::fmt::Formatter;
+  use ::std::path::PathBuf;
   use ::std::string::String;
   use ::std::write;
   use strict_test_support::ConditionFailure;
@@ -64,6 +65,7 @@ mod tests {
   #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
   #[test]
   fn temporary_field_expressions_live_for_macro_dispatch() -> Result<(), ConditionFailure> {
+    info!("reading {}", PathBuf::from("input").display());
     event!(
         Level::INFO,
         plain = temporary_string(),
@@ -95,6 +97,8 @@ mod tests {
     );
 
     let retained = String::from("retained");
+    let borrowed = info_span!("borrowed", path = %PathBuf::from("input").display());
+    record_all!(borrowed, path = %PathBuf::from("updated").display());
     event!(Level::INFO, retained = retained, ?retained);
     let still_available = &retained;
     ensure(

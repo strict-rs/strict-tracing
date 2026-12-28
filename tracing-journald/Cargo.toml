@@ -1,6 +1,7 @@
 [package]
 name = "tracing-journald"
-publish = ["strict"]
+publish = ["cargo-strict"]
+include.workspace = true
 version.workspace = true
 authors = ["Benjamin Saunders <ben.e.saunders@gmail.com>"]
 edition = { workspace = true }

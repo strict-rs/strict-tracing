@@ -6,8 +6,8 @@
 
 An adapter for serializing [`tracing`] types using [`serde`].
 
-[![Documentation][docs-badge]][docs-url]
-[![Documentation (v0.2.x)][docs-v0.2.x-badge]][docs-v0.2.x-url]
+[![Upstream documentation][docs-badge]][docs-url]
+[![Upstream documentation (v0.2.x)][docs-v0.2.x-badge]][docs-v0.2.x-url]
 
 [docs-badge]: https://docs.rs/tracing-serde/badge.svg
 [docs-url]: https://docs.rs/tracing-serde
@@ -46,8 +46,8 @@ First, add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-tracing = "0.1"
-tracing-serde = "0.2"
+tracing = { version = "0.5.0", registry = "cargo-strict" }
+tracing-serde = { version = "0.5.0", registry = "cargo-strict" }
 ```
 
 Next, add this to your crate:
@@ -100,17 +100,7 @@ trace data.
 
 ## Supported Rust Versions
 
-Tracing is built against the latest stable release. The minimum supported
-version is 1.100. The current Tracing version is not guaranteed to build on Rust
-versions earlier than the minimum supported version.
-
-Tracing follows the same compiler support policies as the rest of the Tokio
-project. The current stable Rust compiler and the three most recent minor
-versions before it will always be supported. For example, if the current stable
-compiler version is 1.69, the minimum supported version will not be increased
-past 1.66, three minor versions prior. Increasing the minimum supported compiler
-version is not considered a semver breaking change as long as doing so complies
-with this policy.
+The strict release line uses Rust 2024 and requires Rust `1.100` or newer.
 
 ## License
 

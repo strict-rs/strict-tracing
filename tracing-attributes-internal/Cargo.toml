@@ -1,5 +1,6 @@
 [package]
 name = "tracing-attributes-internal"
+readme = "README.md"
 version.workspace = true
 authors = [
     "Tokio Contributors <team@tokio.rs>",
@@ -20,7 +21,11 @@ keywords = ["logging", "tracing", "macro", "instrument", "log"]
 license.workspace = true
 edition = { workspace = true }
 rust-version = { workspace = true }
-publish = ["strict"]
+publish = ["cargo-strict"]
+include.workspace = true
+
+[features]
+valuable = []
 
 [dependencies]
 proc-macro2 = { workspace = true }

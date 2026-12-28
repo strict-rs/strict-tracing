@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Scope: `examples/` — the `tracing-examples` workspace member (`version = "0.0.0"`, `publish = false`): a gallery of runnable demos for the whole tracing ecosystem. Workspace-wide build/test/lint, feature conventions, and commit rules live in the root `AGENTS.md`; this member exists only so the examples compile against the in-tree crates.
+`tracing-examples` inherits the workspace version. Keep `publish = false` and compile the examples against the in-tree tracing crates.
 
 ## Layout
 
-- Every tracing crate the demos exercise is declared as a **dev-dependency**, pinned through `[workspace.dependencies]`, with per-example needs opted in locally (`tracing-subscriber` with `json` + `env-filter`, `tracing-futures` with `futures-01`, `tokio` with `full`, plus `serde_json` and `futures`).
+- Inherit local development dependencies from the workspace. Enable `json` and `env-filter` on `tracing-subscriber` and `full` on `tokio`. The `tracing_unstable` target also enables `valuable` in the core and subscriber.
 - Example sources live under `examples/` inside this member: ~40 single-file targets plus the directory-based `sloggish/` (`main.rs` + `sloggish_subscriber.rs`). `fmt/yak_shave.rs` is not an example target — it is a shared support module that the `fmt*` examples import via `#[path = "fmt/yak_shave.rs"]`.
 - `README.md` in this directory catalogs each example, grouped by the crate it demonstrates — keep it in sync when adding or renaming an example.
 

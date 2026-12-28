@@ -166,6 +166,9 @@
 //! // Although we have currently entered "bar", "baz"'s parent span
 //! // will be "foo".
 //! let baz = span!(parent: &foo, Level::INFO, "baz");
+//!
+//! // Use `parent: None` to start a new root span even though `bar` is entered.
+//! let separate_root = span!(parent: None, Level::INFO, "separate_root");
 //! ```
 //!
 //! A child span should typically be considered _part_ of its parent. For
@@ -425,6 +428,12 @@ const LIFECYCLE_LOG_TARGET: &str = "tracing::span";
 #[cfg(feature = "log")]
 const ACTIVITY_LOG_TARGET: &str = "tracing::span::active";
 
+/// Route fieldless span creation and updates through the lifecycle filter.
+#[cfg(feature = "log")]
+const fn field_log_target(target: &str, empty: bool) -> &str {
+  if empty { LIFECYCLE_LOG_TARGET } else { target }
+}
+
 // ===== impl Span =====
 
 impl Span {
@@ -598,14 +607,9 @@ impl Span {
     };
 
     if_log_enabled! { *meta.level(), {
-        let target = if attrs.is_empty() {
-            LIFECYCLE_LOG_TARGET
-        } else {
-            meta.target()
-        };
         let values = attrs.values();
         span.log(
-            target,
+            field_log_target(meta.target(), attrs.is_empty()),
             level_to_log!(*meta.level()),
             format_args!("++ {};{}", meta.name(), crate::log::LogValueSet { values, is_first: false }),
         );
@@ -1248,13 +1252,8 @@ impl Span {
     #[cfg(feature = "log")]
     if let Some(meta) = self.meta {
       if_log_enabled! { *meta.level(), {
-          let target = if record.is_empty() {
-              LIFECYCLE_LOG_TARGET
-          } else {
-              meta.target()
-          };
           self.log(
-              target,
+              field_log_target(meta.target(), record.is_empty()),
               level_to_log!(*meta.level()),
               format_args!("{};{}", meta.name(), crate::log::LogValueSet { values, is_first: false }),
           );
