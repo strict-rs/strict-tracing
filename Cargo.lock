@@ -66,7 +66,7 @@ dependencies = [
  "ratatui-core",
  "simdutf8",
  "smallvec",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
 ]
 
 [[package]]
@@ -138,7 +138,7 @@ checksum = "1e479a42d1e9018dfd6bc42c7c719078ec5a9f697a53520cbdf076569af6fcf9"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.14",
+ "syn 3.0.15",
 ]
 
 [[package]]
@@ -277,7 +277,7 @@ dependencies = [
  "num-traits",
  "strict-system-clock",
  "strict-windows",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
 ]
 
 [[package]]
@@ -506,7 +506,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "strsim",
- "syn 3.0.14",
+ "syn 3.0.15",
 ]
 
 [[package]]
@@ -517,7 +517,7 @@ checksum = "2ac7135c3ef02b2f7833bbeb1be5ba7f966dcde8a87c6b87f65a778d71a02785"
 dependencies = [
  "darling_core",
  "quote",
- "syn 3.0.14",
+ "syn 3.0.15",
 ]
 
 [[package]]
@@ -717,7 +717,7 @@ checksum = "9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.14",
+ "syn 3.0.15",
 ]
 
 [[package]]
@@ -1005,7 +1005,7 @@ dependencies = [
  "indoc",
  "proc-macro2",
  "quote",
- "syn 3.0.14",
+ "syn 3.0.15",
 ]
 
 [[package]]
@@ -1052,7 +1052,7 @@ checksum = "2ce91890d168e4979e31dd7f1f1f413294031d219d4e33ced1a2c6adda76bb92"
 dependencies = [
  "hashbrown",
  "portable-atomic",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
 ]
 
 [[package]]
@@ -1135,9 +1135,9 @@ dependencies = [
 
 [[package]]
 name = "lru"
-version = "0.19.2"
+version = "0.19.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4e2a1b977b42ee8b53a2a4adbd1183431c493f1d1960b7ccd893e2f0b9407ba"
+checksum = "a73e2c2d89a95379363dcc3c623d9775d3b198f7c381291b665d6976a3828b8a"
 dependencies = [
  "hashbrown",
 ]
@@ -1454,7 +1454,7 @@ dependencies = [
  "pest_meta",
  "proc-macro2",
  "quote",
- "syn 3.0.14",
+ "syn 3.0.15",
 ]
 
 [[package]]
@@ -1548,9 +1548,9 @@ checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.113"
+version = "1.0.114"
 source = "sparse+https://cargo-upgrade.snoogans.dev/api/v1/crates/"
-checksum = "99dbd2281d3f635019ec45f72b5a23344f7ae775f04fc58513dbf2a0b7c638df"
+checksum = "6ac19621334b4d75d875bc78d2e38b6d032a6a1b5a34179bf24fdb87802aba6f"
 dependencies = [
  "unicode-ident",
 ]
@@ -1650,7 +1650,7 @@ dependencies = [
  "palette",
  "serde",
  "strum",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "unicode-segmentation",
  "unicode-truncate",
  "unicode-width",
@@ -1861,7 +1861,7 @@ checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.14",
+ "syn 3.0.15",
 ]
 
 [[package]]
@@ -2044,7 +2044,7 @@ dependencies = [
  "strict-system-clock",
  "strict-windows",
  "tempfile",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "zeroize",
 ]
 
@@ -2059,7 +2059,7 @@ dependencies = [
  "rustix",
  "strict-nx",
  "strict-windows",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "xous",
 ]
 
@@ -2071,7 +2071,7 @@ checksum = "426febe72617c56b07d5e76728689e27cd40f55286cf734243a698e1e4dbac96"
 dependencies = [
  "parking_lot 0.13.4",
  "strict-standard",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
 ]
 
 [[package]]
@@ -2080,7 +2080,7 @@ version = "0.5.4"
 source = "sparse+https://cargo-strict.snoogans.dev/api/v1/crates/"
 checksum = "ce6424072e814dfd13e121e8ed7d1b54b09296a36aeca98cfa9bb1fa7d80e259"
 dependencies = [
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "windows-sys 0.101.0",
  "winsafe",
 ]
@@ -2142,9 +2142,9 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "3.0.14"
+version = "3.0.15"
 source = "sparse+https://cargo-upgrade.snoogans.dev/api/v1/crates/"
-checksum = "8cc54d7db888f777175b6b844e119bf4c732efec302af831b8ed25d98ceecef0"
+checksum = "06d65b93c1f10ea08c4c1876e129dc350558c1dc9df21cc33b0be6ece566fdf4"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2272,11 +2272,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.1.2"
+version = "2.1.3"
 source = "sparse+https://cargo-strict.snoogans.dev/api/v1/crates/"
-checksum = "1c9b56ae633b56cc2909fa3dd936de922103c728b355ca6abd18efde1b92b461"
+checksum = "9d5a14ddd4a9504349747e621a86ee8bf47ab090db2adbd22f5bb23fcbf0ce12"
 dependencies = [
- "thiserror-impl 2.1.2",
+ "thiserror-impl 2.1.3",
 ]
 
 [[package]]
@@ -2292,13 +2292,14 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.1.2"
+version = "2.1.3"
 source = "sparse+https://cargo-strict.snoogans.dev/api/v1/crates/"
-checksum = "3fa05df5f88a5ae4a33e696e9c2944940a1d682ceff29e5f9820256963a3e772"
+checksum = "06b6fcf8816d2ce2ed2ece42f6674f0dd976a168349d0c104c133281d97e3ad4"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.14",
+ "syn 3.0.15",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -2376,7 +2377,7 @@ checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.14",
+ "syn 3.0.15",
 ]
 
 [[package]]
@@ -2515,7 +2516,7 @@ dependencies = [
  "parking_lot 0.13.4",
  "pin-project-lite",
  "strict-test-support",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tracing-attributes",
  "tracing-core 0.5.0",
  "tracing-mock",
@@ -2532,7 +2533,7 @@ dependencies = [
  "strict-test-support",
  "symlink",
  "tempfile",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "time",
  "tracing 0.5.0",
  "tracing-subscriber",
@@ -2545,7 +2546,7 @@ dependencies = [
  "async-trait",
  "rustversion",
  "strict-test-support",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tokio-test",
  "tracing 0.5.0",
  "tracing-attributes-internal",
@@ -2563,8 +2564,8 @@ dependencies = [
  "proc-macro2",
  "quote",
  "strict-test-support",
- "syn 3.0.14",
- "thiserror 2.1.2",
+ "syn 3.0.15",
+ "thiserror 2.1.3",
 ]
 
 [[package]]
@@ -2580,7 +2581,7 @@ dependencies = [
  "parking_lot 0.13.4",
  "spin",
  "strict-test-support",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tracing-core 0.5.0",
  "valuable",
 ]
@@ -2590,7 +2591,7 @@ name = "tracing-error"
 version = "0.5.0"
 dependencies = [
  "strict-test-support",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tracing 0.5.0",
  "tracing-subscriber",
 ]
@@ -2618,7 +2619,7 @@ dependencies = [
  "serde_json",
  "snafu",
  "tempfile",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tokio",
  "tower",
  "tracing 0.5.0",
@@ -2640,7 +2641,7 @@ version = "0.5.0"
 dependencies = [
  "strict-test-support",
  "tempfile",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tracing 0.5.0",
  "tracing-subscriber",
 ]
@@ -2653,7 +2654,7 @@ dependencies = [
  "futures-task",
  "pin-project-lite",
  "strict-test-support",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tokio-test",
  "tracing 0.5.0",
  "tracing-core 0.5.0",
@@ -2670,7 +2671,7 @@ dependencies = [
  "serde",
  "serde_json",
  "strict-test-support",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tracing 0.5.0",
  "tracing-core 0.5.0",
  "tracing-subscriber",
@@ -2683,10 +2684,10 @@ dependencies = [
  "ahash",
  "criterion",
  "log",
- "lru 0.19.2",
+ "lru 0.19.3",
  "parking_lot 0.13.4",
  "strict-test-support",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tracing 0.5.0",
  "tracing-core 0.5.0",
  "tracing-subscriber",
@@ -2706,7 +2707,7 @@ version = "0.5.0"
 dependencies = [
  "parking_lot 0.13.4",
  "strict-test-support",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tokio-stream",
  "tracing 0.5.0",
  "tracing-core 0.5.0",
@@ -2721,7 +2722,7 @@ dependencies = [
  "serde",
  "serde_json",
  "strict-test-support",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tracing-core 0.5.0",
  "valuable",
  "valuable-serde",
@@ -2744,7 +2745,7 @@ dependencies = [
  "sharded-slab",
  "smallvec",
  "strict-test-support",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "thread_local",
  "time",
  "tokio",
@@ -2765,7 +2766,7 @@ name = "tracing-test"
 version = "0.5.0"
 dependencies = [
  "strict-test-support",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tokio-test",
 ]
 
@@ -2777,7 +2778,7 @@ dependencies = [
  "http",
  "pin-project-lite",
  "strict-test-support",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "tower-layer",
  "tower-make",
  "tower-service",
@@ -2807,7 +2808,7 @@ dependencies = [
  "strict-standard",
  "target-tuple",
  "termcolor",
- "thiserror 2.1.2",
+ "thiserror 2.1.3",
  "toml",
  "trybuild-build-directives",
 ]
@@ -2996,7 +2997,7 @@ dependencies = [
  "bumpalo",
  "proc-macro2",
  "quote",
- "syn 3.0.14",
+ "syn 3.0.15",
  "wasm-bindgen-shared",
 ]
 
@@ -3038,7 +3039,7 @@ checksum = "2d87646e1028f629caddadaec5ca5a420c9f8ab9816be30186176e49010f02b2"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.14",
+ "syn 3.0.15",
 ]
 
 [[package]]
